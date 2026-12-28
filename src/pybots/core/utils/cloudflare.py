@@ -14,7 +14,7 @@ except ImportError:
 __all__ = __features__ = ["get_clearance"]
 
 
-SELENIUM_REQUESTS_KEYS = {'expiry': "expires", 'httpOnly': {'rest': {"httpOnly": True}}}
+SELENIUM_REQUESTS_KEYS = {'expiry': "expires", 'sameSite': None, 'httpOnly': {'rest': {"httpOnly": True}}}
 
 
 def get_clearance(url, driver="firefox", executable_paths=None, timeout=30):
@@ -24,7 +24,7 @@ def get_clearance(url, driver="firefox", executable_paths=None, timeout=30):
     :param driver:  selected driver
     :param url:     URL to scrape the clearance from
     :param timeout: timeout for scraping the clearance
-    :return:        list of cookies ; empty list if selenium not installed
+    :return:        list of cookies and related User-Agent
     """
     if enabled:
         # update the PATH environment variable for the driver
@@ -38,20 +38,22 @@ def get_clearance(url, driver="firefox", executable_paths=None, timeout=30):
             o = getattr(webdriver, driver.capitalize() + "Options")()
         except AttributeError:
             raise ValueError("Driver '{}' not supported".format(driver))
-        o.headless = True
+        o.add_argument("-headless" if driver.lower() == "firefox" else "--headless=new")
         d = getattr(webdriver, driver.capitalize())(options=o)
         # get the target URL and wait for a security clearance
-        d.get(url)
-        is_ok = lambda c: "cf_clearance" in [i['name'] for i in c]
-        s = time()
-        while not is_ok(d.get_cookies()) and time() - s < timeout:
-            sleep(1)
-        c = d.get_cookies()
-        if not is_ok(c):
-            raise ValueError("Could not retrieve a Cloudflare security clearance")
-        # collect the User-Agent before exiting
-        uagent = d.execute_script("return navigator.userAgent;")
-        d.quit()
+        try:
+            d.get(url)
+            is_ok = lambda c: "cf_clearance" in [i['name'] for i in c]
+            s = time()
+            while not is_ok(d.get_cookies()) and time() - s < timeout:
+                sleep(1)
+            c = d.get_cookies()
+            if not is_ok(c):
+                raise ValueError("Could not retrieve a Cloudflare security clearance")
+            # collect the User-Agent before exiting
+            uagent = d.execute_script("return navigator.userAgent;")
+        finally:
+            d.quit()
         # set compatible flags for requests
         for cookie in c:
             for k1, k2 in SELENIUM_REQUESTS_KEYS.items():

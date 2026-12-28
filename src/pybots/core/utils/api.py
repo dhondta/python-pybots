@@ -5,17 +5,11 @@
 """
 import random
 import re
-import types
 from datetime import datetime, timedelta
 from functools import wraps
-from inspect import getmembers, unwrap
-from six import with_metaclass
+from inspect import getattr_static, getfullargspec, getmembers, unwrap
 from time import sleep, time
 from tinyscript import codext
-try:
-    from inspect import getfullargspec as getargspec
-except ImportError:
-    from inspect import getargspec
 
 from ..protocols.http import HTTPBot, JSONBot
 
@@ -47,16 +41,24 @@ urlencode = lambda s: codext.encode(s, "url")
 htmlentity = lambda s: codext.encode(s, "html")
 
 
-def _id(something):
+def _freeze(something):
     """
-    Small utility function to compute the ID of anything.
+    Small utility function to make a hashable cache key from anything, that is, such that two different values never get
+     the same key (including values that Python considers equal, i.e. 1, 1.0 and True).
     
     :param something: any object
     """
+    if isinstance(something, dict):
+        something = tuple(sorted(((_freeze(k), _freeze(v)) for k, v in something.items()), key=repr))
+    elif isinstance(something, (list, tuple)):
+        something = tuple(_freeze(x) for x in something)
+    elif isinstance(something, (set, frozenset)):
+        something = tuple(sorted((_freeze(x) for x in something), key=repr))
     try:
-        return hash(something)
+        hash(something)
     except TypeError:
-        return id(something)
+        something = repr(something)
+    return type(something).__name__, something
 
 
 def _result(f, self, *args, **kwargs):
@@ -70,7 +72,7 @@ def _result(f, self, *args, **kwargs):
         r = s._json
     if isinstance(r, dict):
         err = r.get('error')
-        if err is not None and all(m not in err for m in getattr(s, "no_error", [])):
+        if err is not None and all(m not in str(err) for m in getattr(s, "no_error", [])):
             code = r.get('status') or r.get('code') or r.get('statusCode') or r.get('status_code')
             raise APIError(err, code)
     return r
@@ -78,11 +80,14 @@ def _result(f, self, *args, **kwargs):
 
 def apicall(f):
     """
-    Dummy API method decorator for flagging a method as an API call.
+    API method decorator for flagging a method as an API call. If the method returns nothing, the JSON response of its
+     request is returned.
     """
     @wraps(f)
     def _wrapper(self, *args, **kwargs):
-        return f(getattr(self, "_parent", self), *args, **kwargs)
+        s = getattr(self, "_parent", self)
+        # when cached, the result was already handled
+        return f(s, *args, **kwargs) if getattr(f, "__cached__", False) else _result(f, s, *args, **kwargs)
     unwrap(f).__apicall__ = True
     return _wrapper
 
@@ -92,21 +97,21 @@ def cache(timeout=300, retries=1):
     API method decorator for caching or getting the cached result.
     """
     def _wrapper(f):
-        spec = getargspec(f)
+        spec = getfullargspec(f)
         multi = len(spec.args) == 1 and spec.varargs is not None
         @wraps(f)
         def _subwrapper(self, *args, **kwargs):
             if multi and len(args) == 0:
                 return
             s = getattr(self, "_parent", self)
+            force = kwargs.pop('force', False)
             if not s._disable_cache:
-                force = kwargs.pop('force', False)
                 # handle varargs by searching for or writing each item in the cache, letting the request grouped with
                 #  non-cached items
                 if multi:
                     entries, tmp = {} if s._kind == "json" else [], []
                     for item in args:
-                        entry = s._from_cache(f, (item, ), kwargs)
+                        entry = None if force else s._from_cache(f, (item, ), kwargs)
                         if entry is None or \
                            isinstance(entry, dict) and len(entry) == 1 and list(entry.values())[0] is None:
                             tmp.append(item)
@@ -119,9 +124,10 @@ def cache(timeout=300, retries=1):
                     n = retries
                     while len(tmp) > 0 and n > 0:
                         r = _result(f, s, *tmp, **kwargs)
-                        for i, e in (r.items() if isinstance(r, dict) else zip(tmp, r if s._kind == "json" else [r]
-                                     if len(tmp) == 1 else r.strip("\n"))):
-                            if e is None:
+                        for i, e in (list(r.items()) if isinstance(r, dict) else \
+                                     list(zip(tmp, r if s._kind == "json" else [r] if len(tmp) == 1 else \
+                                                   r.strip("\n").split("\n")))):
+                            if e is None or i not in tmp:
                                 continue
                             s._to_cache(f, (i, ), kwargs, timeout, entry=e)
                             tmp.remove(i)
@@ -132,13 +138,14 @@ def cache(timeout=300, retries=1):
                         n -= 1
                     return entries
                 else:
-                    entry = s._from_cache(f, args, kwargs)
-                    if entry is None or force:
+                    entry = None if force else s._from_cache(f, args, kwargs)
+                    if entry is None:
                         entry = s._to_cache(f, args, kwargs, timeout)
                     return entry
             else:
                 s._logger.debug("Cache disabled")
                 return _result(f, s, *args, **kwargs)
+        _subwrapper.__cached__ = True
         return _subwrapper
     return _wrapper
 
@@ -162,14 +169,9 @@ def invalidate(*other_f):
                     for f in other_f:
                         # the current class may be inherited from an API class, which can be itself inherited ; so,
                         #  recurse on class' base to find the API registry where f's reference is located
-                        fid, cls = None, s.__class__
-                        while hasattr(cls, "_MetaAPI__api_registry"):
-                            try:
-                                fid = _id(s.__class__._MetaAPI__api_registry[f])
-                                break
-                            except KeyError:
-                                cls = cls.__bases__[0]
-                        if c.get(fid) is not None:
+                        fid = next((cls.__dict__['_MetaAPI__api_registry'][f] for cls in s.__class__.__mro__ \
+                                    if f in cls.__dict__.get('_MetaAPI__api_registry', {})), None)
+                        if c.get(fid):
                             c[fid] = {}
                             s._logger.debug("Invalidated cache entry for '%s'" % f)
         return _subwrapper
@@ -202,19 +204,17 @@ def time_throttle(seconds_low, seconds_high=None, requests=1):
         @wraps(f)
         def _subwrapper(self, *args, **kwargs):
             if not getattr(self, "_disable_time_throttling", False):
-                seconds = seconds_low if seconds_high is None or seconds_low <= seconds_high else \
+                seconds = seconds_low if seconds_high is None or seconds_high <= seconds_low else \
                           random.uniform(seconds_low, seconds_high)
-                c = self.__class__
-                TIME_THROTTLING.setdefault(c, [])
-                t = TIME_THROTTLING[c]
+                t = TIME_THROTTLING.setdefault(self.__class__, [])
                 while len(t) > 0 and time() - t[0] >= seconds:
                     t.pop(0)
                 while len(t) >= requests:
-                    sleep(seconds - time() + t[0])
+                    sleep(max(0, seconds - time() + t[0]))
                     t.pop(0)
             r = f(self, *args, **kwargs)
             if not getattr(self, "_disable_time_throttling", False):
-                TIME_THROTTLING[c].append(time())
+                TIME_THROTTLING.setdefault(self.__class__, []).append(time())
             return r
         return _subwrapper
     return _wrapper
@@ -229,6 +229,9 @@ class MetaAPI(type):
         if subcls.__name__ == "API":
             return subcls
         subcls.__api_registry = {}
+        # copy the inherited API objects so that the API calls of this class are not added to its parents
+        for k, o in getmembers(subcls, lambda x: isinstance(x, APIObject)):
+            setattr(subcls, k, o._bind(None))
         for k, f in getmembers(subcls):
             g = unwrap(f)
             if not hasattr(g, "__apicall__"):
@@ -246,17 +249,17 @@ class MetaAPI(type):
                 else:
                     delattr(subcls, k)
                     fc = getattr(o, token, None)
-                    if fc is None:                        
+                    if fc is None:
                         fc = APIObject()
                         fc.__doc__ = f.__doc__
                         setattr(o, token, fc)
-                    fc._APIObject__get = f # types.MethodType(f, fc)
+                    fc._APIObject__get = f
         subcls._disable_cache = False
         subcls._disable_time_throttling = False
         return subcls
 
 
-class API(with_metaclass(MetaAPI, object)):
+class API(metaclass=MetaAPI):
     """
     API class, for managing cache.
     
@@ -273,10 +276,12 @@ class API(with_metaclass(MetaAPI, object)):
         self._disable_time_throttling = disable_time_throttling
         self._kind = kind
         # transform every apicall-decorated method to API objects ; this allows to decompose methods into a hierarchy of
-        #  bound objects, e.g. bot.search_host_info => bot.search.host.info
-        for k, v in getmembers(self):
+        #  bound objects, e.g. bot.search_host_info => bot.search.host.info ; each instance needs its own objects,
+        #  otherwise the last instance would process the API calls of the other ones (i.e. with its own API key)
+        for k in dir(type(self)):
+            v = getattr_static(type(self), k)
             if isinstance(v, APIObject):
-                v._parent = self
+                setattr(self, k, v._bind(self))
         # then select and initialize the underlying bot
         if kind not in ["http", "json"]:
             raise ValueError("bad API type")
@@ -304,7 +309,7 @@ class API(with_metaclass(MetaAPI, object)):
             c = self._api_cache
             c.setdefault(id_f, {})
             entry = c[id_f].get(id_a)
-            if entry is not None and (entry[0] - datetime.now()).seconds >= 0:
+            if entry is not None and entry[0] > datetime.now():
                 r = entry[1]
                 self._logger.debug("Got result of '%s' from cache" % f.__name__)
                 if isinstance(r, dict):
@@ -316,6 +321,9 @@ class API(with_metaclass(MetaAPI, object)):
     
     def _request(self, *args, **kwargs):
         """ Binding to bot's request method. """
+        # never send an API key to a server whose identity cannot be verified
+        if self._api_key:
+            kwargs.setdefault('verify', True)
         return self.__bot.request(*args, **kwargs)
     
     def _to_cache(self, f, args=(), kwargs={}, timeout=300, entry=None):
@@ -324,7 +332,7 @@ class API(with_metaclass(MetaAPI, object)):
             id_f, id_a = API._ids(f, args, kwargs)
             c = self._api_cache
             c.setdefault(id_f, {})
-            entry = entry or _result(f, self, *args, **kwargs)
+            entry = _result(f, self, *args, **kwargs) if entry is None else entry
             c[id_f][id_a] = (datetime.now() + timedelta(seconds=timeout), entry)
             self._logger.debug("Cached result of '%s'" % f.__name__)
             return entry
@@ -343,8 +351,15 @@ class API(with_metaclass(MetaAPI, object)):
     def _json(self):
         r = getattr(self.__bot, "json", None)
         if r is None:
+            if self._response is not None:
+                raise APIError("Unexpected response from {}: {}".format(self.__bot.url, self._response.reason),
+                               self._response.status_code)
             raise APIError("No response from {} ; check that the server still responds".format(self.__bot.url))
         return r
+    
+    @_json.setter
+    def _json(self, value):
+        self.__bot.json = value
     
     @property
     def _logger(self):
@@ -364,12 +379,7 @@ class API(with_metaclass(MetaAPI, object)):
     
     @staticmethod
     def _ids(f, args, kwargs):
-        id_f, id_a = _id(f), ()
-        for a in args:
-            id_a += (_id(a), )
-        for k, v in kwargs.items():
-            id_a += (_id("{}={}".format(k, _id(v))), )
-        return id_f, _id(id_a)
+        return f, (_freeze(args), _freeze(kwargs))
     
     @staticmethod
     def _sanitize(key, value):
@@ -391,8 +401,16 @@ class APIObject(object):
     def __init__(self):
         self.__parent = None
     
+    def _bind(self, parent):
+        """ Make a copy of this object and its children, bound to the given parent. """
+        o = APIObject()
+        for k, v in self.__dict__.items():
+            o.__dict__[k] = v._bind(parent) if isinstance(v, APIObject) else v
+        o.__parent = parent
+        return o
+    
     def __call__(self, *args, **kwargs):
-        if hasattr(self, "_APIObject__get"):
+        if '_APIObject__get' in self.__dict__:
             return self.__get(self.__parent, *args, **kwargs)
     
     def __getattr__(self, name):
@@ -408,13 +426,6 @@ class APIObject(object):
     @property
     def _parent(self):
         return self.__parent
-    
-    @_parent.setter
-    def _parent(self, parent):
-        self.__parent = parent
-        for a in self.__dict__.values():
-            if isinstance(a, APIObject):
-                a._parent = parent
 
 
 class NoResultError(Exception):
@@ -435,7 +446,7 @@ class SearchAPI(API):
     """
     def __init__(self, key, url=None, kind="json", disable_cache=False, disable_time_throttling=False,
                  search_backend=None, **kwargs):
-        self.__backend = search_backend
+        self.backend = search_backend
         super(SearchAPI, self).__init__(key, url, kind, disable_cache, disable_time_throttling, **kwargs)
     
     def _search(self, query):
@@ -443,7 +454,7 @@ class SearchAPI(API):
         if self.__backend == "jmespath":
             return jmespath.search(query, self._json)
         elif self.__backend == "yaql":
-             return self.__engine(query).evaluate(data=self._json)
+            return self.__engine(query).evaluate(data=self._json)
         elif self.__backend == "jsonpath":
             return jsonpath.jsonpath(self._json, query) or []
         else:
@@ -451,9 +462,8 @@ class SearchAPI(API):
                 query = "(?i)" + query
             r = []
             for record in self._json['data']:
-                for _, v in record.items():
-                    if re.search(query, str(v)):
-                        r.append(record)
+                if any(re.search(query, str(v)) for v in record.values()):
+                    r.append(record)
             return r
     
     @property

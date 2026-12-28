@@ -1,19 +1,24 @@
 site_author: dhondta
-site_name: "PyBots - Devkit for quickly creating client bots for remote communications"
+site_name: PyBots
+site_description: Devkit for quickly creating client bots for remote communications
+site_url: https://python-pybots.readthedocs.io
 repo_url: https://github.com/dhondta/python-pybots
-copyright: Copyright &copy; 2018-2023 Alexandre D'Hondt
+edit_uri: edit/main/docs/pages/
+copyright: Copyright &copy; 2018 Alexandre D'Hondt
 docs_dir: pages
 nav:
-  - Introduction: index.md
+  - Home: index.md
+  - Installation: installation.md
   - Generalities: generalities.md
-  - "Core bots": core.md
-  - "Available API's": apis.md
-  - "Available bots": bots.md
-  - "Creating Bots": create.md
+  - Core bots: core.md
+  - Available API's: apis.md
+  - Available bots: bots.md
+  - Creating bots: create.md
   - Examples:
-    - 'Hackvent 2017': examples/hackvent-2017.md
-    - 'RingZer0': examples/ringzer0.md
-    - 'Root-Me': examples/rootme.md
+      - Hackvent 2017: examples/hackvent-2017.md
+      - RingZer0: examples/ringzer0.md
+      - Root-Me: examples/rootme.md
+  - Contributing: contributing.md
 extra:
   generator: false
   social:
@@ -33,23 +38,30 @@ extra_css:
   - css/extra.css
 theme:
   name: material
+  logo: img/logo.png
+  favicon: img/icon.png
   palette:
     - scheme: default
       toggle:
-        icon: material/brightness-7 
+        icon: material/brightness-7
         name: Switch to dark mode
     - scheme: slate
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
-  logo: img/logo.png
-  favicon: img/icon.png
+  features:
+    - content.code.copy
+    - navigation.top
+    - toc.follow
 use_directory_urls: false
 markdown_extensions:
   - admonition
-  - codehilite:
-      linenums: true
+  - attr_list
+  - def_list
   - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
   - pymdownx.superfences
+  - tables
   - toc:
       permalink: true

@@ -15,6 +15,8 @@ class CIRTnetAPI(SearchAPI):
     """
     Class for communicating with the website of CIRT.net.
     
+    Note: The website is protected by Cloudflare, which may reject the requests of the bot (403).
+    
     :param kwargs: HTTPBot / API keyword-arguments
     """
     url = "https://cirt.net"
@@ -28,27 +30,27 @@ class CIRTnetAPI(SearchAPI):
         """
         CIRTnetAPI list get method for a defined vendor.
         """
-        vendor = re.sub(r"\s+, ", ", ", vendor)
-        super(CIRTnetAPI, self)._request("/passwords?vendor=%s" % urlencode(vendor), "get")
-        if self._soup is None:
-            raise APIError("bad URL")
-        if "Sorry, no matches" in self._soup.find('div', attrs={'class': "field-items"}).text:
-            raise APIError("vendor '%s' does not exist" % vendor)
-        self._API__bot.json = {'data': []}  # fake the result of a JSON bot
-        for table in self._soup.find('div', attrs={'class': "field-items"}).findAll('table'):
+        super(CIRTnetAPI, self)._request("/passwords/?vendor=%s" % urlencode(vendor), "get")
+        if self._soup is None or self._response.status_code != 200:
+            raise APIError("bad response", getattr(self._response, "status_code", None))
+        self._json = {'data': []}  # fake the result of a JSON bot
+        for table in self._soup.select("div.cirt-dp-vendor table"):
             row = {}
-            for tr in table.findAll('tr'):
-                try:
-                    k, v = list(tr.findAll('td'))
-                    k, v = API._sanitize(k.find('b').text, v.text)
-                    row[k] = v
-                except ValueError:
-                    pass
-                try:
-                    row['name'] = list(tr.findAll('td'))[0].find('i').text
-                except AttributeError:
-                    pass
-            self._json['data'].append(row)
+            for tr in table.find_all('tr'):
+                th, td = tr.find('th'), tr.find('td')
+                if th is None or td is None:  # separator between two entries
+                    continue
+                k, v = API._sanitize(th.text, td.text)
+                if k == "product":
+                    k = "name"
+                    # each entry starts with its product
+                    row = {}
+                    self._json['data'].append(row)
+                elif k == "pass":
+                    k = "password"
+                row[k] = v
+        if len(self._json['data']) == 0:
+            raise APIError("vendor '%s' does not exist" % vendor)
         return self._json
     
     @cache(86400)
@@ -56,11 +58,10 @@ class CIRTnetAPI(SearchAPI):
         """
         CIRTnetAPI get method for the list of all vendors.
         """
-        super(CIRTnetAPI, self)._request("/passwords", "get")
-        if self._soup is None:
-            raise APIError("bad URL")
-        t = self._soup.find('div', attrs={'class': "field-items"}).find('table')
-        return [a.text for a in t.findAll('a') if a.text != ""]
+        super(CIRTnetAPI, self)._request("/passwords/", "get")
+        if self._soup is None or self._response.status_code != 200:
+            raise APIError("bad response", getattr(self._response, "status_code", None))
+        return [a.text.strip() for a in self._soup.find_all('a', attrs={'class': "vendor-link"}) if a.text.strip()]
     
     @apicall
     def credentials(self, vendor):
@@ -83,10 +84,13 @@ class CIRTnetAPI(SearchAPI):
         """
         data = {'data': []}
         for v in (self.vendors if vendor is None else [vendor]):
-            r = self._request(v)
-            if vendor is None:
-                r['vendor'] = v
-            data['data'].append(r)
+            try:
+                rows = self.credentials(v)['data']
+            except APIError:
+                if vendor is not None:
+                    raise
+                continue
+            data['data'].extend(dict(row, vendor=v) for row in rows)
         self._json = data
         return super(CIRTnetAPI, self)._search(query)
     

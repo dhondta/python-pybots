@@ -14,6 +14,8 @@ class NuclearLeaksAPI(SearchAPI):
     """
     Class for communicating with the website of NuclearLeaks.
     
+    Note: The domain name of the website does not resolve anymore.
+    
     :param kwargs: HTTPBot / API keyword-arguments
     """
     url = "https://nuclearleaks.com"
@@ -29,14 +31,14 @@ class NuclearLeaksAPI(SearchAPI):
         Nuclear Leaks list get method.
         """
         super(NuclearLeaksAPI, self)._request("/", "get")
-        if self._response.status_code != 200:
+        if self._response is None or self._response.status_code != 200:
             raise APIError("could not retrieve the list of Nuclear Leaks")
         table = self._soup.find('table', id="breaches-table")
-        self.headers = [th.text.lower().replace(" ", "_") for th in table.find('thead').findAll('th')]
-        self._API__bot.json = {'data': []}  # fake the result of a JSON bot
-        for tr in table.find('tbody').findAll('tr'):
+        self.headers = [th.text.lower().replace(" ", "_") for th in table.find('thead').find_all('th')]
+        self._json = {'data': []}  # fake the result of a JSON bot
+        for tr in table.find('tbody').find_all('tr'):
             row = {}
-            for i, td in enumerate(tr.findAll('td')):
+            for i, td in enumerate(tr.find_all('td')):
                 k = self.headers[i].rstrip("?")
                 row[k] = int(td.text.replace(",", "")) if k == "entries" else td.text
                 if k == "dump_date":

@@ -3,7 +3,9 @@
 
 """
 from time import sleep
+
 from ...apis import GhostProjectAPI
+from ...core.utils.api import APIError
 
 
 __all__ = ["GhostProjectBot"]
@@ -15,13 +17,15 @@ class GhostProjectBot(GhostProjectAPI):
     
     :param kwargs: JSONBot / API keyword-arguments
     """
-    def __search(self, email, backoff=1.0):
-        try:
-            return self.search(email)
-        except:
-            sleep(backoff)
-            backoff *= 1.2
-            return self.__search(email, backoff)
+    def __search(self, email, backoff=1.0, retries=5):
+        for i in range(retries + 1):
+            try:
+                return self.search(email)
+            except APIError:
+                if i == retries:
+                    raise
+                sleep(backoff)
+                backoff *= 1.2
     
     def check_from_file(self, emails_path):
         """

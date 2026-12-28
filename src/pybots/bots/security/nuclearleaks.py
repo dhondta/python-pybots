@@ -14,11 +14,16 @@ class NuclearLeaksBot(NuclearLeaksAPI):
     
     :param kwargs: JSONBot / API keyword-arguments
     """
-    def __check(self, email):
-        self.__breaches = {}
-        domain = email.split("@")[-1]
-        if domain not in self.__breaches.keys():
-            self.__breaches[domain] = self.search(domain)
+    def __check(self, items):
+        """
+        Get the breaches for each distinct domain of the given emails or domains.
+        """
+        breaches = {}
+        for item in items:
+            domain = item.strip().split("@")[-1]
+            if domain != "" and domain not in breaches:
+                breaches[domain] = self.search(domain)
+        return breaches
     
     def breaches_from_file(self, path):
         """
@@ -28,9 +33,7 @@ class NuclearLeaksBot(NuclearLeaksAPI):
         :return:     dictionary of all breaches per domain
         """
         with open(path) as f:
-            for item in f:
-                self.__check(item.strip())
-        return self.__breaches
+            return self.__check(f)
     
     def breaches_from_list(self, *items):
         """
@@ -39,7 +42,5 @@ class NuclearLeaksBot(NuclearLeaksAPI):
         :param items: list of emails or domain names
         :return:      dictionary of all breaches per domain
         """
-        for item in items:
-            self.__check(item)
-        return self.__breaches
+        return self.__check(items)
 

@@ -6,8 +6,7 @@
 import os
 import re
 import zlib
-from subprocess import check_output, Popen, PIPE
-from tinyscript.helpers import b, ensure_str, execute, u
+from tinyscript.helpers import b, ensure_str, execute
 
 from ...core.protocols.http import HTTPBot
 
@@ -59,9 +58,18 @@ KNOWN_FILES = [
 ]
 
 
+# the configuration comes from the remote host and can define commands that Git executes (i.e. core.fsmonitor or filters)
+#  ; it is thus saved with another name so that Git never uses it
+REMOTE_CONFIG = "config.remote"
+LOCAL_CONFIG = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n"
+
+
 class GitRecoveryBot(HTTPBot):
     """
-    GitRecoveryBot class for recovering a Git repository from a given URL.
+    GitRecoveryBot class for recovering a Git repository from a given URL. It is recovered in the current directory,
+     which must not already be a Git repository, except if this comes from a previous execution of this bot.
+    
+    NB: The remote configuration is saved to .git/config.remote and is NOT used, as it could make Git execute commands.
     
     Example:
     
@@ -80,13 +88,17 @@ class GitRecoveryBot(HTTPBot):
         except OSError:
             self.__git_installed = False
             self.logger.warning("Git not installed, some functions won't work")
+        self._root = self._parsed.path.rstrip("/") + "/.git/"
         # prepare the folder structure
-        if not os.path.exists(".git"):
-            os.makedirs(".git")
+        marker = os.path.join(".git", "pybots")
+        if os.path.exists(".git") and not os.path.exists(marker):
+            raise ValueError("The current directory already contains a Git repository")
         for f in FOLDERS:
-            f = os.path.join(".git", f)
-            if not os.path.exists(f):
-                os.makedirs(f)
+            os.makedirs(os.path.join(".git", f), exist_ok=True)
+        with open(marker, 'w') as f:
+            f.write(self.url)
+        with open(os.path.join(".git", "config"), 'w') as f:
+            f.write(LOCAL_CONFIG)
     
     def __checkout_branch(self, branch):
         """
@@ -94,23 +106,26 @@ class GitRecoveryBot(HTTPBot):
         
         :param branch: branch name
         """
-        cmd = "git checkout {}".format(branch)
-        self.logger.debug("Trying '{}'".format(cmd))
-        out, err = execute(cmd)
-        if b("error:") in err or b("fatal:") in err:
+        cmd = ["git", "checkout", branch]
+        while True:
+            self.logger.debug("Trying '{}'".format(" ".join(cmd)))
+            out, err = execute(cmd)
+            if b("error:") not in err and b("fatal:") not in err:
+                break
+            # get the missing objects, then try again as long as this makes progress
+            n = len(self.commits)
             self.__extract_commits(out, err)
-            self.__last_cmd = cmd
-            self.__checkout_branch(branch)
-        else:
-            for l in out.split(b('\n')):
-                if len(l) > 0 and not l.startswith(b("Already on")):
-                    fp = ensure_str(l).split('\t')[-1]
-                    if fp not in self.files:
-                        self.files.append(fp)
-            for fp in self.files:
-                self.__recover_source(self.__get_revision(fp), fp)
-            self.logger.info("Checkout:\n" + ensure_str(out))
-
+            if len(self.commits) == n:
+                self.logger.error("Checkout failed:\n" + ensure_str(err))
+                return
+        for l in out.split(b('\n')):
+            if len(l) > 0 and not l.startswith(b("Already on")):
+                fp = ensure_str(l).split('\t')[-1]
+                if fp not in self.files:
+                    self.files.append(fp)
+        for fp in self.files:
+            self.__recover_source(self.__get_revision(fp), fp)
+        self.logger.info("Checkout:\n" + ensure_str(out))
     
     def __extract_commits(self, *outputs):
         """
@@ -140,7 +155,7 @@ class GitRecoveryBot(HTTPBot):
                 return               # the first hash has only zeros
             sha1 = fp
             fp = "objects/{}/{}".format(fp[:2], fp[2:])
-        dest = os.path.join(".git/", fp)
+        dest = os.path.join(".git", REMOTE_CONFIG if fp == "config" else fp)
         if skip and os.path.exists(dest):
             self.logger.debug("{} skipped".format(fp))
             return
@@ -149,8 +164,10 @@ class GitRecoveryBot(HTTPBot):
         else:
             self.logger.debug("Fetching file {}".format(fp))
         # check if the file exists with a HEAD request
-        reqp = self._parsed.path + "/.git/" + fp
+        reqp = self._root + fp
         self.head(reqp)
+        if self.response is None:
+            return
         if self.response.status_code == 200:
             if commit:
                 self.commits.append(sha1)
@@ -165,7 +182,7 @@ class GitRecoveryBot(HTTPBot):
                 try:  # decompress and read the downloaded commit object
                     with open(dest, 'rb') as f:
                         self.__extract_commits(zlib.decompress(f.read()))
-                except:
+                except (OSError, zlib.error):
                     self.logger.warning("Parsing '{}' failed".format(fp))
         elif self.response.status_code == 403:
             self.logger.warning(fp)
@@ -191,8 +208,7 @@ class GitRecoveryBot(HTTPBot):
         """
         for fp in KNOWN_FILES:
             fp = fp.replace("{{branch}}", branch)
-            if not os.path.exists(os.path.join(".git/", fp)):
-                self.__fetch_file(fp)
+            self.__fetch_file(fp)
     
     def __get_revision(self, fp):
         """
@@ -202,8 +218,8 @@ class GitRecoveryBot(HTTPBot):
         :param fp: file path
         """
         # find the last commit that altered the given file
-        cmd = 'git rev-list -n 1 HEAD -- {}'.format(fp)
-        self.logger.debug("Executing '{}'".format(cmd))
+        cmd = ["git", "rev-list", "-n", "1", "HEAD", "--", fp]
+        self.logger.debug("Executing '{}'".format(" ".join(cmd)))
         out, err = execute(cmd)
         try:
             return self.__extract_commits(out)[-1]
@@ -219,14 +235,19 @@ class GitRecoveryBot(HTTPBot):
         """
         if not self.__git_installed:
             return
-        cmd = 'git checkout {} -- {}'.format(sha1, fp)
-        self.logger.debug("Executing '{}'".format(cmd))
-        out, err = execute(cmd)
-        if b("unable to read") in err:
+        # the revision is unknown when the history is incomplete
+        cmd = ["git", "checkout", sha1 or "HEAD", "--", fp]
+        while True:
+            self.logger.debug("Executing '{}'".format(" ".join(cmd)))
+            out, err = execute(cmd)
+            if b("error:") not in err and b("fatal:") not in err:
+                break
+            n = len(self.commits)
             self.__extract_commits(err)
-            self.__recover_source(sha1, fp)
-        else:
-            self.logger.info("Successfully recovered {}".format(fp))
+            if len(self.commits) == n:
+                self.logger.error("Could not recover {}".format(fp))
+                return
+        self.logger.info("Successfully recovered {}".format(fp))
     
     def __valid_branch(self, branch):
         """
@@ -234,16 +255,22 @@ class GitRecoveryBot(HTTPBot):
         
         :param branch: branch name
         """
-        self.head(self._parsed.path + "/.git/refs/heads/" + branch)
-        return self.response.status_code == 200
+        self.head(self._root + "refs/heads/" + branch)
+        return self.response is not None and self.response.status_code == 200
     
     def checkout(self, branch="main"):
         """
-        Git respository file enumeration function.
+        Git repository file enumeration function.
 
         :param branch: repository branch to be enumerated
         """
-        if not self.__git_installed or not self.__valid_branch(branch):
+        if not self.__git_installed:
+            return
+        # this name is used in file paths and Git commands
+        if branch.startswith("-") or ".." in branch or not re.match(r"^[\w./-]+$", branch):
+            raise ValueError("Bad branch name")
+        if not self.__valid_branch(branch):
+            self.logger.error("Branch '{}' not found".format(branch))
             return
         # retrieve existing .git files and commits
         self.__fetch_files(branch)

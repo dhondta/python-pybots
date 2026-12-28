@@ -15,6 +15,8 @@ class SaynamWebAPI(SearchAPI):
     """
     Class for communicating with the Google page Saynam Web.
     
+    Note: The page is not public anymore ; Google requires to sign in.
+    
     :param kwargs: HTTPBot / API keyword-arguments
     """
     url = "https://sites.google.com"
@@ -34,12 +36,15 @@ class SaynamWebAPI(SearchAPI):
             raise APIError("bad URL")
         if self._response.status_code != 200:
             raise APIError("could not retrieve the list of SaynamWeb")
-        table = self._soup.find('div', role="main").find('table').find('table')
+        try:
+            table = self._soup.find('div', role="main").find('table').find('table')
+        except AttributeError:
+            raise APIError("could not find the list of SaynamWeb ; the page now requires to sign in with Google")
         self.headers = []
-        self._API__bot.json = {'data': []}  # fake the result of a JSON bot
-        for i, tr in enumerate(table.find('tbody').findAll('tr')):
+        self._json = {'data': []}  # fake the result of a JSON bot
+        for i, tr in enumerate(table.find('tbody').find_all('tr')):
             row = {}
-            for j, td in enumerate(tr.findAll('td')):
+            for j, td in enumerate(tr.find_all('td')):
                 if i == 0:
                     self.headers.append(td.text)
                 else:
@@ -49,7 +54,7 @@ class SaynamWebAPI(SearchAPI):
                             v = ""
                         v = list(filter(lambda x: x != "", map(lambda s: s.strip().lower(), v.split(","))))
                     elif k == "password":
-                        m = re.match("\(any (\d+) characters\)", v)
+                        m = re.match(r"\(any (\d+) characters\)", v)
                         if m:
                             n = m.group(1)
                             v = "*" * int(n)

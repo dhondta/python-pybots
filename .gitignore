@@ -70,3 +70,6 @@ target/
 tmp
 TODO
 geckodriver.log
+
+# Tests
+.pytest_cache/

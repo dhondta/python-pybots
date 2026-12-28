@@ -50,11 +50,8 @@ class ShodanBot(ShodanAPI):
         :param ips_path: path to the file with the list of IP addresses or networks (in CIDR notation)
         :return:         dictionary of hosts found on Shodan
         """
-        found = {}
         with open(ips_path) as f:
-            for ip in f:
-                found.update(reformat(self.shodan.host.search("net:%s" % ip.strip()), found))
-        return found
+            return self.hosts_from_list(*[ip for ip in f if ip.strip() != ""])
     
     def hosts_from_list(self, *ips):
         """

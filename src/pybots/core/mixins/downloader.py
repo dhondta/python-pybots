@@ -5,14 +5,17 @@ This mixin allows to add a list-based bulk-download functionality to a WebBot, a
 
 """
 from os import makedirs
-from os.path import basename, dirname, exists, isdir, isfile, join, splitext
+from os.path import basename, dirname, exists, isdir, isfile, join, normpath, splitext
 from tinyscript.helpers.decorators import *
+from urllib.parse import unquote, urlparse
+
+from ..web import WebBot
 
 
 __all__ = ["BulkDownloadMixin"]
 
 
-@applicable_to("WebBot")
+@applicable_to(WebBot)
 class BulkDownloadMixin(object):
     @try_and_warn("Bulk download failed", trace=True)
     def bulk_download(self, *urls, **kwargs):
@@ -23,14 +26,16 @@ class BulkDownloadMixin(object):
         :param from_file: file with a list of URL's or request paths
         :param dest:      destination folder
         """
+        if 'dest' in kwargs:
+            kwargs['destination_path'] = kwargs.pop('dest')
         dest = self._get_option('downloader', 'destination_path', ".", kwargs)
         from_file = self._get_option('downloader', 'from_file', None, kwargs)
         urls = list(urls)
-        if isfile(from_file):
+        if from_file is not None and isfile(from_file):
             with open(from_file) as f:
                 for l in f:
                     l = l.strip()
-                    if not l.startswith('#') and not l in urls:
+                    if l != "" and not l.startswith('#') and l not in urls:
                         urls.append(l)
         if len(urls) == 0:
             return
@@ -41,9 +46,11 @@ class BulkDownloadMixin(object):
             return
         undef_res_counter = 2
         for url in urls:
-            parsed = urlparse(url)
-            filename = basename(parsed.path) or "undefined"
-            dirpath = join(dest, dirname(parsed.path))
+            # make the path relative and resolve its '..' so that the file cannot be written outside of the destination
+            path = unquote(urlparse(url).path).replace("\\", "/")
+            path, isfolder = normpath("/" + path).lstrip("/"), path.endswith("/")
+            filename = "undefined" if isfolder or path == "" else basename(path)
+            dirpath = join(dest, path if isfolder else dirname(path))
             filepath = join(dirpath, filename)
             if not exists(dirpath):
                 makedirs(dirpath)

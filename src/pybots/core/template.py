@@ -5,18 +5,14 @@ Each specific bot inherits from the generic class "Template" holding the base ma
  interactions with remote hosts.
 
 """
-import coloredlogs
-import logging
 import os
 import sys
 from io import StringIO
+from tinyscript import logging
 from tinyscript.helpers.attack import *
 from tinyscript.helpers.decorators import *
 from types import MethodType
-try:  # Python3
-    from urllib.request import getproxies
-except ImportError:  # Python2
-    from urllib import getproxies
+from urllib.request import getproxies
 
 
 __all__ = ["Template"]
@@ -99,7 +95,7 @@ class Template(object):
             return
         self.__no_error = exc_type in (None, KeyboardInterrupt, SystemExit)
         if exc_type is KeyboardInterrupt:
-            self.logger.warn("Bot execution interrupted.")
+            self.logger.warning("Bot execution interrupted.")
         self.logger.debug("Exiting context...")
         if self.__no_error or self._get_option('bot', 'force_postamble', False):
             self.__postamble()
@@ -112,13 +108,13 @@ class Template(object):
         # execute postcomputation if any, after the connection is closed
         if self.__no_error or self._get_option('bot', 'force_postcompute', False):
             self.__postcompute()
+        self._exited = True
         # if run from IPython, handle exit without killing the current kernel
         try:
             __IPYTHON__
             quit(keep_kernel=True)
-        except NameError:
+        except (NameError, TypeError):  # TypeError: IPython in a terminal, which has no kernel to be kept
             pass
-        self._exited = True
     
     def __getitem__(self, key):
         """
@@ -191,22 +187,21 @@ class Template(object):
         """
         Configure logging.
 
-        :param log_fmt:  log message format
-        :param date_fmt: datetime format
+        :param log_format:  log message format
+        :param date_format: datetime format
+        :param verbose:     verbose mode
         """
         log_fmt = self._get_option('logging', 'log_format', LOG_FORMAT, kwargs)
         date_fmt = self._get_option('logging', 'date_format', DATE_FORMAT, kwargs)
         verbose = self._get_option('logging', 'verbose', False, kwargs)
         first = self.logger is None
         self.logger = logging.getLogger(self.name)
-        handler = logging.StreamHandler()
-        formatter = logging.Formatter(log_fmt, date_fmt)
-        handler.setFormatter(formatter)
-        self.logger.addHandler(handler)
-        self.logger.setLevel([logging.INFO, logging.DEBUG][verbose])
-        coloredlogs.DEFAULT_LOG_FORMAT = log_fmt
-        coloredlogs.DEFAULT_DATE_FORMAT = date_fmt
-        coloredlogs.install([logging.INFO, logging.DEBUG][verbose], logger=self.logger)
+        level = [logging.INFO, logging.DEBUG][bool(verbose)]
+        self.logger.setLevel(level)
+        # ensure that the bot has its own handler ; otherwise, the one of a parent logger could be replaced
+        if not any(isinstance(h, logging.StreamHandler) for h in self.logger.handlers):
+            self.logger.addHandler(logging.StreamHandler())
+        logging.configLogger(self.logger, level, fmt=log_fmt, datefmt=date_fmt)
         self.logger.debug("Logging {}configured.".format(["re", ""][first]))
     
     def _set_option(self, section, option, value):
@@ -219,6 +214,17 @@ class Template(object):
         """
         self.config.setdefault(section, {})
         self.config[section][option] = value
+    
+    def configure(self, log_format=None, date_format=None, verbose=None):
+        """
+        Reconfigure the logging of the bot. The parameters that are not given keep their current value.
+        
+        :param log_format:  log message format
+        :param date_format: datetime format
+        :param verbose:     verbose mode
+        """
+        options = {'log_format': log_format, 'date_format': date_format, 'verbose': verbose}
+        self._set_logging(**{k: v for k, v in options.items() if v is not None})
     
     @staticmethod
     def _attack(method):
@@ -241,7 +247,7 @@ class Template(object):
             passwords = []
             username = kwargs.pop('username', None)
             a = (username, ) if username else ()
-            stop = kwargs.pop(kwargs, True)
+            stop = kwargs.pop('stop', True)
             for password in globals()[method](*args, **kw):
                 if self.auth(*(a + (password, )), **kwargs):
                     getattr(self.logger, "success", self.logger.info) \
@@ -251,5 +257,6 @@ class Template(object):
                         return password
                     passwords.append(password)
             return passwords
+        f.__doc__ = doc.format(method)
         return f
 

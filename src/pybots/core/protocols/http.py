@@ -35,13 +35,24 @@ class HTTPBot(WebBot):
     """
     soup = None
     
+    def request(self, *args, **kwargs):
+        """
+        Get a Web page (see WebBot.request).
+        """
+        if not kwargs.get('stream'):
+            self.soup = None  # if the request fails, do not keep the previous result
+        return super(HTTPBot, self).request(*args, **kwargs)
+    
     @try_and_warn("BeautifulSoup parsing failed")
     def parse(self):
         """
         Parse the requested Web page.
         """
         self.soup = None  # this ensures that the soup attribute is set
-        self.soup = bs4.BeautifulSoup(self.response.text, 'html.parser')
+        # when the server does not tell the charset, let BeautifulSoup detect it (requests would assume ISO-8859-1)
+        r = self.response
+        page = r.text if "charset" in r.headers.get('Content-Type', "").lower() else r.content
+        self.soup = bs4.BeautifulSoup(page, 'html.parser')
 
 
 class JSONBot(WebBot):
@@ -67,6 +78,14 @@ class JSONBot(WebBot):
         super(JSONBot, self).__init__(*args, **kwargs)
         self.json = None
         self.session.headers.update({'Content-Type': "application/json"})
+    
+    def request(self, *args, **kwargs):
+        """
+        Request a JSON object (see WebBot.request).
+        """
+        if not kwargs.get('stream'):
+            self.json = None  # if the request fails, do not keep the previous result
+        return super(JSONBot, self).request(*args, **kwargs)
 
     @try_and_pass(simplejson.JSONDecodeError)
     def parse(self):

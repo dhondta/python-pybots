@@ -10,7 +10,6 @@ This module currently contains an IRC bot for use with the challenges from the
 
 """
 from ...core.protocols.irc import IRCBot
-from ...core.utils.common import *
 
 
 __all__ = ["RootMeIRCBot"]

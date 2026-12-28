@@ -7,11 +7,14 @@ This mixin allows to add a sendmail functionality to a Bot, available through a 
 from tinyscript.helpers.decorators import *
 from tinyscript.helpers.notify import send_mail
 
+from ..ssocket import SocketBot
+from ..web import WebBot
+
 
 __all__ = ["SendMailMixin"]
 
 
-@applicable_to("SocketBot", "WebBot")
+@applicable_to(SocketBot, WebBot)
 class SendMailMixin(object):
     @try_and_warn("Mail sending failed", trace=True)
     def send_mail(self, body, *attachments, **kwargs):
@@ -28,6 +31,7 @@ class SendMailMixin(object):
         options['server'] = self._get_option('mailer', 'mailserver', None, kwargs)
         options['security'] = self._get_option('mailer', 'security', "unencrypted", kwargs)
         options['auth'] = self._get_option('mailer', 'auth', None, kwargs)
+        options['content_type'] = "html"
         send_mail(fm, tm, subject, body, *attachments, **options)
-        self.logger.error("Mail sent to %s" % tm)
+        self.logger.info("Mail sent to %s" % tm)
 

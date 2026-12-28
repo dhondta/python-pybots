@@ -37,13 +37,14 @@ class PasswordsDatabaseAPI(SearchAPI):
         super(PasswordsDatabaseAPI, self)._request("/vendor/%s" % v, "get")
         if self._soup is None:
             raise APIError("bad URL")
-        for table in self._soup.findAll('table'):
-            if "Defaut Password List" in table.text:
-                break
+        # NB: "Defaut" is the actual text of the page
+        table = next((t for t in self._soup.find_all('table') if "Defaut Password List" in t.text), None)
+        if table is None:
+            raise APIError("could not retrieve the list of passwords for vendor '%s'" % vendor)
         if "No default password found" in table.find('td').text:
             raise APIError("either vendor '%s' does not exist or has no result" % vendor)
-        row, self._API__bot.json = {}, {'data': []}  # fake the result of a JSON bot
-        for td in table.findAll('tr'):
+        row, self._json = {}, {'data': []}  # fake the result of a JSON bot
+        for td in table.find_all('tr'):
             if td.find('h1') and td.find('h1').text == "Defaut Password List":
                 continue
             if len(row) > 1:
@@ -56,7 +57,7 @@ class PasswordsDatabaseAPI(SearchAPI):
                     n = n[n.lower().index(vendor.lower())+len(vendor)+1:]
                 row['name'] = API._sanitize("", n)[1]
             else:
-                for p in td.findAll('p'):
+                for p in td.find_all('p'):
                     k, v = API._sanitize(p.find('span').text, p.text.split(":", 1)[1])
                     if k == "product":
                         continue
@@ -79,13 +80,13 @@ class PasswordsDatabaseAPI(SearchAPI):
             raise APIError("bad URL")
         t = self._soup.find('table')
         while "Vendors" in t.text:
-            if len(t.findAll('table')) == 0:
+            if len(t.find_all('table')) == 0:
                 break
-            for st in t.findAll('table'):
+            for st in t.find_all('table'):
                 if "Vendors" in st.text:
                     t = st
                     break
-        return [a.text for a in t.findAll('a')]
+        return [a.text for a in t.find_all('a')]
     
     @apicall
     def credentials(self, vendor):
@@ -109,12 +110,12 @@ class PasswordsDatabaseAPI(SearchAPI):
         data = {'data': []}
         for v in (self.vendors if vendor is None else [vendor]):
             try:
-                r = self.credentials(v)
+                rows = self.credentials(v)['data']
             except APIError:
+                if vendor is not None:
+                    raise
                 continue
-            if vendor is None:
-                r['vendor'] = v
-            data['data'].append(r)
+            data['data'].extend(dict(row, vendor=v) for row in rows)
         self._json = data
         return super(PasswordsDatabaseAPI, self)._search(query)
     

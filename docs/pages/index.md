@@ -1,22 +1,19 @@
-## Introduction
+# PyBots
+
+[![Build Status](https://github.com/dhondta/python-pybots/actions/workflows/python-package.yml/badge.svg)](https://github.com/dhondta/python-pybots/actions/workflows/python-package.yml)
+[![Security](https://github.com/dhondta/python-pybots/actions/workflows/security.yml/badge.svg)](https://github.com/dhondta/python-pybots/actions/workflows/security.yml)
 
 The PyBots library aims to quickly write client bots for communicating with remote hosts in a standardized way using context managers.
 
 The idea is to make creating client bots as easy as this (e.g. with debugging):
 
 ```python hl_lines="3 4 5"
-from pybots import SampleBot
+from pybots import TCPBot
 
-with SampleBot(ip_address, port, verbose=True) as bot:
+with TCPBot(ip_address, port, verbose=True) as bot:
     # do some computation
     # communicate with the remote host
 ```
-
------
-
-## Installation
-
-This library is available on [PyPi](https://pypi.python.org/pypi/pybots/) and can be simply installed using Pip via `pip install pybots`.
 
 -----
 
@@ -24,7 +21,7 @@ This library is available on [PyPi](https://pypi.python.org/pypi/pybots/) and ca
 
 This library is born from the need of making computations while communicating the results to a remote host with time constraints. Furthermore, rewriting the same lines of code repeatedly for handling the session with the remote host while the computation could hold in only a few lines made scripting this kind of application a huge mess.
 
-Hence, it was interesting to regroup some base features and machinery inside a few classes handling common protocols in a clean and modular way in order to hide the session-side and only let the computation-side for future scripts. This way, some classes could be particularized for handling more specific communications with security-related Web services (e.g. [Shodan](https://shodan.io), [Censys](https://censys.io)) or CTF websites (e.g. [RingZer0](https://ringzer0team.com), [Root-Me](https://www.root-me.org)).
+Hence, it was interesting to regroup some base features and machinery inside a few classes handling common protocols in a clean and modular way in order to hide the session-side and only let the computation-side for future scripts. This way, some classes could be particularized for handling more specific communications with security-related Web services (e.g. [Shodan](https://shodan.io), [Censys](https://censys.io)) or CTF websites (e.g. [RingZer0](https://ringzer0ctf.com), [Root-Me](https://www.root-me.org)).
 
 -----
 

@@ -14,11 +14,16 @@ class HaveIBeenPwnedBot(HaveIBeenPwnedAPI):
     
     :param kwargs: JSONBot / API keyword-arguments
     """
-    def __check(self, email):
-        self.__breaches = {}
-        domain = email.split("@")[-1]
-        if domain not in self.__breaches.keys():
-            self.__breaches[domain] = self.breaches(domain)
+    def __check(self, items):
+        """
+        Get the breaches for each distinct domain of the given emails or domains.
+        """
+        breaches = {}
+        for item in items:
+            domain = item.strip().split("@")[-1]
+            if domain != "" and domain not in breaches:
+                breaches[domain] = self.breaches(domain)
+        return breaches
     
     def breaches_from_file(self, path):
         """
@@ -28,9 +33,7 @@ class HaveIBeenPwnedBot(HaveIBeenPwnedAPI):
         :return:     dictionary of all breaches per domain
         """
         with open(path) as f:
-            for item in f:
-                self.__check(item.strip())
-        return self.__breaches
+            return self.__check(f)
     
     def breaches_from_list(self, *items):
         """
@@ -39,9 +42,7 @@ class HaveIBeenPwnedBot(HaveIBeenPwnedAPI):
         :param items: list of emails or domain names
         :return:      dictionary of all breaches per domain
         """
-        for item in items:
-            self.__check(item)
-        return self.__breaches
+        return self.__check(items)
 
 
 class PwnedPasswordsBot(PwnedPasswordsAPI):
@@ -60,7 +61,9 @@ class PwnedPasswordsBot(PwnedPasswordsAPI):
         pwned = []
         with open(passwords_path) as f:
             for p in f:
-                password = p.strip()
+                password = p.rstrip("\r\n")  # NB: spaces can be part of a password
+                if password == "":
+                    continue
                 if self.count(password) > 0:
                     pwned.append(password)
         return pwned
@@ -73,8 +76,7 @@ class PwnedPasswordsBot(PwnedPasswordsAPI):
         :return:          list of all pwned passwords
         """
         pwned = []
-        for p in passwords:
-            password = p.strip()
+        for password in passwords:
             if self.count(password) > 0:
                 pwned.append(password)
         return pwned

@@ -12,14 +12,28 @@ from ...core.protocols.http import JSONBot
 
 __all__ = ["PostBinBot"]
 
+URL = "https://www.postb.in/"
+
 
 class PostBinBot(JSONBot):
-    _bins = []
-    
+    """
+    PostBinBot class for creating bins, that is, URL's collecting the requests that they receive.
+
+    :param clean:  remove the bins of this bot when closing it
+    :param args:   JSONBot arguments
+    :param kwargs: JSONBot keyword-arguments
+
+    Example usage:
+
+      from pybots import PostBinBot
+
+      with PostBinBot(clean=True) as bot:
+          b = bot.create()
+          # send something to b.url, then get the first request received
+          print(b.pop().body)
+    """
     # Bin representation, parsed through the JSON received from the API
     class Bin(object):
-        _requests = []
-        
         # Request representation, parsed through the JSON received from the API
         class Request(object):
             def __init__(self, json):
@@ -30,16 +44,24 @@ class PostBinBot(JSONBot):
             self.created = json["now"]
             self.expires = json["expires"]
         
+        def __get(self, path):
+            """
+            Get a request from the bin, unless the bin was removed from the list or the request does not exist.
+            """
+            bot = getattr(self, "bot", None)
+            if bot is None:
+                return
+            bot.get("/api/bin/{}/req/{}".format(self.id, path))
+            if bot.response is not None and bot.response.status_code == 200:
+                return PostBinBot.Bin.Request(bot.json)
+        
         def pop(self):
             """
             Get and remove the first request from the bin.
             
-            :param reqid: request identifier
-            :return:      Request object popped
+            :return: Request object popped, or None if the bin is empty
             """
-            self.bot.get("/api/bin/{}/req/shift".format(self.id))
-            if self.bot.response.status_code == 200:
-                return PostBinBot.Bin.Request(self.bot.json)
+            return self.__get("shift")
         
         def request(self, reqid):
             """
@@ -48,19 +70,20 @@ class PostBinBot(JSONBot):
             :param reqid: request identifier
             :return:      Request object selected
             """
-            if not hasattr(self, "bot"):
-                return
-            self.bot.get("/api/bin/{}/req/{}".format(self.id, reqid))
-            if self.bot.response.status_code == 200:
-                return PostBinBot.Bin.Request(self.bot.json)
+            return self.__get(reqid)
         
         @property
         def expired(self):
             return int(datetime.now().timestamp() * 1000) >= self.expires
+        
+        @property
+        def url(self):
+            return URL + self.id
     
     def __init__(self, *args, **kwargs):
         self.__clean = kwargs.pop("clean", False)
-        super(PostBinBot, self).__init__("https://postb.in/", *args, **kwargs)
+        self._bins = []
+        super(PostBinBot, self).__init__(URL, *args, **kwargs)
     
     def bin(self, binid):
         """
@@ -69,7 +92,7 @@ class PostBinBot(JSONBot):
         :param binid: bin identifier
         :return:      Bin object selected or None if it does not exist
         """
-        if not re.search(r"^\d+(\-\d+)*$", binid):
+        if not re.search(r"^[\w-]+$", binid):
             return
         for b in self._bins:
             if b.id == binid:
@@ -77,9 +100,10 @@ class PostBinBot(JSONBot):
                     delattr(b, "bot")
                     self._bins.remove(b)
                     self.logger.debug("Bin '{}' expired".format(b.id))
+                    return
                 return b
         self.get("/api/bin/{}".format(binid))
-        if self.response.status_code == 200:
+        if self.response is not None and self.response.status_code == 200:
             b = PostBinBot.Bin(self.json)
             b.bot = self
             self._bins.append(b)
@@ -89,8 +113,8 @@ class PostBinBot(JSONBot):
         """
         Clear the complete list of bins.
         """
-        for b in self._bins:
-            self.delete(b.id)
+        for binid in self.binids:
+            self.delete(binid)
     
     def close(self):
         """
@@ -104,10 +128,10 @@ class PostBinBot(JSONBot):
         """
         Create a new bin in the list.
 
-        :return:      Bin object created
+        :return: Bin object created, or None if the creation failed
         """
         self.post("/api/bin")
-        if self.response.status_code == 201:
+        if self.response is not None and self.response.status_code == 201:
             b = PostBinBot.Bin(self.json)
             b.bot = self
             self._bins.append(b)
@@ -125,22 +149,21 @@ class PostBinBot(JSONBot):
         """
         Pick a random bin from the list.
         
-        :return: random Bin object
+        :return: random Bin object, or None if the list is empty
         """
-        return random.choice(self._bins)
+        return random.choice(self._bins) if len(self._bins) > 0 else None
     
     def pop(self, binid):
         """
         Pop the given bin from the list.
 
         :param binid: bin identifier
-        :return:      Bin object removed frmo the list
+        :return:      Bin object removed from the list, or None if it does not exist or was already expired
         """
         b = self.bin(binid)
-        if not b.expired:
-            self.delete("/api/bin/{}".format(b.id))
-        else:
-            self.logger.debug("bin was already expired")
+        if b is None:
+            return
+        self.request("/api/bin/{}".format(b.id), "DELETE")
         delattr(b, "bot")
         self._bins.remove(b)
         return b

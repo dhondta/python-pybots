@@ -8,22 +8,21 @@
 import base64
 import os
 import re
+import sys
 from tinyscript.helpers.decorators import try_or_die
+from urllib.parse import quote
 
 from ...core.protocols.http import HTTPBot
-from ...core.utils.common import *
+from ._common import COOKIE_FILE, session_cookie
 
 
 __all__ = ["RingZer0Bot"]
 
-DOM = "ringzer0team.com"
+DOM = "ringzer0ctf.com"
 URL = "https://{}/challenges/".format(DOM)
 MSG = re.compile(r'\s*\-+\s(?:BEGIN|END)\s([A-Z]+\s)+\-+\s*', re.I)
 IMG = re.compile(r'\s*\-+\s(?:IMAGE)\s\-+\s*', re.I)
-CFN = ".cookie"
-CKI = re.compile(r'^[a-z0-9]{26}$')
-os.environ['NO_PROXY'] = DOM  # disables proxy check by requests module for
-                              #  this domain
+
 
 class RingZer0Bot(HTTPBot):
     """
@@ -56,15 +55,7 @@ class RingZer0Bot(HTTPBot):
                                           **kwargs)
         self.answer = None
         self.cid = cid
-        # set the cookie
-        if cookie is None:
-            with open(CFN, 'r+') as f:
-                cookie = f.read().strip()
-        if not CKI.match(cookie):
-            raise Exception
-        if not cookie.startswith("PHPSESSID="):
-            cookie = "PHPSESSID={}".format(cookie)
-        self._set_cookie(cookie)
+        self._set_cookie(session_cookie(cookie))
 
     @try_or_die("No CSRF token found", extra_info="response")
     def __get_csrf(self):
@@ -123,9 +114,10 @@ class RingZer0Bot(HTTPBot):
         title = self.soup.find_all('h4')[0].text.strip()
         self.logger.info(" - Title    : {}".format(title))
         if "Website Login" in title:
-            self.logger.warn("Please login and/or write your CURRENT session"
-                             " cookie in '{}' before.".format(CFN))
-            HTTPBot.shutdown(code=0)
+            self.logger.warning("Please login and/or write your CURRENT session"
+                                " cookie in '{}' before.".format(COOKIE_FILE))
+            self.close()
+            sys.exit(0)
         statement = '\n'.join(s.text for s in self.soup \
             .find('div', {"class" : "challenge-wrapper"}).find_all('strong'))
         if len(statement) > 0:
@@ -144,8 +136,6 @@ class RingZer0Bot(HTTPBot):
         for br in self.soup.find_all("br"):
             br.replace_with("\n")
         for div in self.soup.find_all('div', {"class" : "message"}):
-            if div.attrs['class'] == "download":
-                print(div.find_all('a')[0].attrs['href'])
             msg = div.text
             # try to match "----- BEGIN|END ... -----" tags
             match = MSG.match(msg)
@@ -168,7 +158,7 @@ class RingZer0Bot(HTTPBot):
                             with open(msg, 'wb') as f:
                                 f.write(base64.b64decode(data))
                         else:
-                            self.logger.warn("An image was not decoded")
+                            self.logger.warning("An image was not decoded")
                             continue
                     else:
                         _, ext = os.path.splitext(src)
@@ -176,7 +166,7 @@ class RingZer0Bot(HTTPBot):
                         self.retrieve(src, msg)
                     self.inputs[tag] = msg
                 else:
-                    self.logger.warn("Message block found but nothing parsed")
+                    self.logger.warning("Message block found but nothing parsed")
                     continue
             self.logger.debug("{} found: {}".format(tag, msg))
         return self
@@ -202,7 +192,7 @@ class RingZer0Bot(HTTPBot):
         Custom postamble for submitting the flag and earning the points.
         """
         if self.answer is not None:
-            self.get("/{}".format(self.answer))
+            self.get("/challenges/{}/{}".format(self.cid, quote(str(self.answer), safe="")))
         else:
             raise AttributeError
         self.__get_flag()
@@ -210,10 +200,10 @@ class RingZer0Bot(HTTPBot):
         #  requests) to complete the challenge
         data = {'flag': self.flag, 'id': self.cid, 'csrf': self.csrf,
                 'check': True}
-        addheaders = {'Referer': self.url}
-        self.post(data=data, addheaders=addheaders)
+        aheaders = {'Referer': self.url}
+        self.post(data=data, aheaders=aheaders)
         self.__get_csrf()
-        self.post(data=data, addheaders=addheaders)
+        self.post(data=dict(data, csrf=self.csrf), aheaders=aheaders)
         self.__get_points()
 
     @try_or_die("Could not retrieve challenge information")

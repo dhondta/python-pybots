@@ -33,9 +33,9 @@ with MyBot("LAN_host", 1234, no_proxy=True) as bot:
 
 Each module is documented. Python's built-in `help` function can thus be used to get help from an interactive console.
 
-![](imgs/help-pybots.png)
+![](img/help-pybots.png)
 
-![](imgs/help-httpbot.png)
+![](img/help-httpbot.png)
 
 -----
 
@@ -43,7 +43,7 @@ Each module is documented. Python's built-in `help` function can thus be used to
 
 Each bot comes with the following features (in order of precedence), inherited from the template:
 
-- **Logging**: A public method named `configure` sets the logging level and attaches a logger to the bot. Logging can thus be reconfigured in the context of the bot. The verbose mode is a boolean and configures the bot for debugging if the value is false.
+- **Logging**: Each bot has its own logger, whose format and level can be reconfigured with the public method named `configure`. The verbose mode is a boolean and configures the bot for debugging if the value is true.
 
 ```python hl_lines="2"
 """ verbose mode example """
@@ -55,14 +55,14 @@ with Bot(..., verbose=True) as bot:
 ```python hl_lines="3"
 """ logging reconfiguration example """
 with Bot(...) as bot:
-    bot.configure(new_log_message_format, new_date_format)
+    bot.configure(new_log_message_format, new_date_format, verbose=True)
 ```
 
 !!! note "Default formats"
-    * Messages: `%(asctime)s [%(levelname)s] %(message)s`
+    * Messages: `%(asctime)s [%(levelname)s] %(name)s %(message)s`
     * Dates: `%H:%M:%S`
 
-- **System proxy settings**: When the bot starts, it gets the system proxy settings to work with (`no_proxy=False` by default). This behavior can be overridden by setting `no_proxy=False`.
+- **System proxy settings**: When the bot starts, it gets the system proxy settings to work with (`no_proxy=False` by default). The hosts excluded with the `NO_PROXY` environment variable are contacted directly. This behavior can be overridden by setting `no_proxy=True`.
 
 ```python hl_lines="2"
 """ no proxy example """

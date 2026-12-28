@@ -2,7 +2,8 @@
 """API client dedicated to HaveIBeenPwned?.
 
 """
-from tinyscript import b, hashlib, random, time
+import hashlib
+import time
 from tinyscript.helpers.data.types import *
 
 from ....core.utils.api import *
@@ -54,17 +55,19 @@ class HaveIBeenPwnedAPI(API):
         :param reqpath: request path
         :param kwargs:  requests.[...](...) parameters
         """
-        h = kwargs.pop('aheaders', {})
-        h.update(self.__headers)
+        aheaders = dict(kwargs.pop('aheaders', None) or {}, **self.__headers)
         retries = kwargs.pop('retries', 3)
         s = super(HaveIBeenPwnedAPI, self)
-        s._request("/api/v3" + reqpath, method, aheaders=h, **kwargs)
+        s._request("/api/v3" + reqpath, method, aheaders=aheaders, **kwargs)
+        # for the accounts, "not found" (with an empty response) means that there is no breach or paste
+        if getattr(self._response, "status_code", None) == 404 and "account/" in reqpath:
+            self._json = []
         if isinstance(self._json, dict) and self._json.get('statusCode'):
             code = self._json['statusCode']
             if code == 429 and retries > 0:
                 time.sleep(2)
                 kwargs['retries'] = retries - 1
-                self._request(method, reqpath, **kwargs)
+                self._request(method, reqpath, aheaders=aheaders, **kwargs)
             else:
                 raise APIError(self._json['message'], code)
     
@@ -104,13 +107,13 @@ class HaveIBeenPwnedAPI(API):
     # Getting all breached sites in the system
     @apicall
     @cache(86400)
-    def breaches(self, domain):
+    def breaches(self, domain=None):
         """
         Return the details of each of breach in the system.
         
         NB: A "breach" is an instance of a system having been compromised by an attacker and the data disclosed.
         
-        :param domain: filter the result set to only breaches against the domain specified
+        :param domain: filter the result set to only breaches against the domain specified (default: all)
         """
         self.__validate(domain=domain)
         self._request("get", "/breaches", params={'domain': domain})
@@ -131,7 +134,7 @@ class HaveIBeenPwnedAPI(API):
     @private
     @cache(3600)
     def pasteaccount(self, account):
-        """
+        r"""
         Return a collection of pastes related to the given account.
         
         :param account: account to be searched for (not case sensitive, trimmed of leading or trailing white spaces)
@@ -182,12 +185,12 @@ class PwnedPasswordsAPI(API):
         :param password: password to be searched for
         :return:         number of times the password has been encoutered in registered breaches
         """
-        h = hashlib.sha1(b(password)).hexdigest().upper()
+        h = hashlib.sha1(password if isinstance(password, bytes) else password.encode('utf-8')).hexdigest().upper()
         self._request("/range/%s" % h[:5])
-        hashes = self._response.text.split("\n")
-        random.shuffle(hashes)
-        for l in hashes:
-            hash_suffix, count = l.split(":")
+        if self._response is None or self._response.status_code != 200:
+            raise APIError("could not retrieve the pwned passwords", getattr(self._response, "status_code", None))
+        for l in self._response.text.splitlines():
+            hash_suffix, _, count = l.partition(":")
             if h[5:] == hash_suffix:
                 return int(count)
         return 0

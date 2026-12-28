@@ -1,12 +1,13 @@
-<p align="center" id="top"><img src="https://github.com/dhondta/python-pybots/raw/main/docs/pages/imgs/logo.png"></p>
+<p align="center" id="top"><img src="https://github.com/dhondta/python-pybots/raw/main/docs/pages/img/logo.png"></p>
 <h1 align="center">PyBots <a href="https://twitter.com/intent/tweet?text=PyBots%20-%20Devkit%20for%20quickly%20creating%20client%20bots%20for%20remote%20communications.%0D%0APython%20library%20for%20writing%20client%20bots%20relying%20on%20common%20protocols%20(HTTP,%20JSON,%20IRC,%20...).%0D%0Ahttps%3a%2f%2fgithub%2ecom%2fdhondta%2fpython-pybots%0D%0A&hashtags=python,programming,devkit,bot,client,cli,http,tcp,ctftools"><img src="https://img.shields.io/badge/Tweet--lightgrey?logo=twitter&style=social" alt="Tweet" height="20"/></a></h1>
 <h3 align="center">Create your robot clients with Python.</h3>
 
 [![PyPi](https://img.shields.io/pypi/v/pybots.svg)](https://pypi.python.org/pypi/pybots/)
-[![Read The Docs](https://readthedocs.org/projects/python-pybots/badge/?version=latest)](http://python-pybots.readthedocs.io/en/latest/?badge=latest)
-[![Build Status](https://github.com/dhondta/python-pybots/actions/workflows/python-package.yml/badge.svg)](https://github.com/dhondta/python-pybots/actions/workflows/python-package.yml)
 [![Python Versions](https://img.shields.io/pypi/pyversions/pybots.svg)](https://pypi.python.org/pypi/pybots/)
-[![Known Vulnerabilities](https://snyk.io/test/github/dhondta/python-pybots/badge.svg?targetFile=requirements.txt)](https://snyk.io/test/github/dhondta/python-pybots?targetFile=requirements.txt)
+[![Read The Docs](https://readthedocs.org/projects/python-pybots/badge/?version=latest)](https://python-pybots.readthedocs.io/en/latest/?badge=latest)
+[![Build Status](https://github.com/dhondta/python-pybots/actions/workflows/python-package.yml/badge.svg)](https://github.com/dhondta/python-pybots/actions/workflows/python-package.yml)
+[![Security](https://github.com/dhondta/python-pybots/actions/workflows/security.yml/badge.svg)](https://github.com/dhondta/python-pybots/actions/workflows/security.yml)
+[![Coverage Status](https://raw.githubusercontent.com/dhondta/python-pybots/coverage-badge/docs/coverage.svg)](#)
 [![License](https://img.shields.io/pypi/l/pybots.svg)](https://pypi.python.org/pypi/pybots/)
 
 This library aims to quickly write client bots for communicating with remote hosts in a standardized way using context managers. It implements a few bots for some common protocols (HTTP, JSON, IRC, ...) and for communicating with specific applications (Shodan, Censys, HaveIBeenPwned?, RootMe, RingZer0, ...).
@@ -56,7 +57,7 @@ Each of these bots is aimed to parse inputs from a challenge and to send the ans
 :----------:|---------------------------------------------------------------
 RingZer0 | Web bot for all kinds of challenges
 RootMe | IRC bot for programming challenges
-ZSIS | Web bot for progrmming challenges
+ZSIS | Web bot for programming challenges (website offline)
 
 
 ### Security Services
@@ -65,11 +66,11 @@ These bots are built upon an API layer that defines corresponding interfaces to 
 
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
-Censys | JSON bot that checks for IP's and domains
-Ghost Project | Web bot that checks for emails
+Censys | JSON bot that checks for IP's and domains (based on the API v1, retired by Censys)
+Ghost Project | Web bot that checks for emails (disabled ; the service has become paid)
 HaveIBeenPwned? | JSON bot that checks for emails and passwords
-HaveIBeenSold? | JSON bot that checks for emails
-Nuclear Leaks | Web bot that checks for emails and domains
+HaveIBeenSold? | JSON bot that checks for emails (disabled ; the service has been discontinued)
+Nuclear Leaks | Web bot that checks for emails and domains (website offline)
 Shodan | JSON bot that checks for IP's
 
 ### Utility Services
@@ -91,11 +92,5 @@ PostBin | Web bot that can perform Bin operations
 * [RingZer0 / Coding (13 & 17)](https://github.com/dhondta/python-pybots/blob/main/docs/pages/examples/ringzer0.md)
 * [Root-Me / Programming](https://github.com/dhondta/python-pybots/blob/main/docs/pages/examples/rootme.md)
 
-
-## :clap:  Supporters
-
-[![Stargazers repo roster for @dhondta/python-pybots](https://reporoster.com/stars/dark/dhondta/python-pybots)](https://github.com/dhondta/python-pybots/stargazers)
-
-[![Forkers repo roster for @dhondta/python-pybots](https://reporoster.com/forks/dark/dhondta/python-pybots)](https://github.com/dhondta/python-pybots/network/members)
 
 <p align="center"><a href="#top"><img src="https://img.shields.io/badge/Back%20to%20top--lightgrey?style=social" alt="Back to top" height="20"/></a></p>

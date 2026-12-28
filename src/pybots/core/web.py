@@ -9,19 +9,17 @@ import logging
 import os
 import requests
 import urllib3
-from six import string_types
+from requests.utils import default_headers, should_bypass_proxies
 from tinyscript.helpers.decorators import *
 from types import MethodType
+from urllib.parse import urljoin, urlparse
+from urllib3.exceptions import InsecureRequestWarning
 from user_agent import generate_user_agent
 
 from .template import Template
-from .utils.common import urljoin, urlparse
 
-# disable annoying requests warnings
-from requests.packages.urllib3.exceptions import InsecureRequestWarning
-requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
+# disable annoying requests warnings ; the bot logs its own warning when a certificate cannot be verified
 logging.getLogger("requests").setLevel(logging.ERROR)
-from urllib3.exceptions import InsecureRequestWarning
 urllib3.disable_warnings(InsecureRequestWarning)
 
 
@@ -32,14 +30,18 @@ class WebBot(Template):
     """
     Bot template class holding the base machinery for building a Web bot.
 
-    :param url:      base URL to the challenge site
-    :param verbose:  debug level
-    :param no_proxy: force ignoring the proxy
+    :param url:           base URL to the challenge site
+    :param auth:          authentication credentials as a tuple
+    :param verbose:       debug level
+    :param no_proxy:      force ignoring the proxy
+    :param random_uagent: use a random User-Agent for the session
     """
+    # NB: only advertise the encodings that requests can decode (e.g. 'br' requires an additional package)
     headers = {'User-Agent': "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                              "Chrome/60.0.3112.113 Safari/537.36",
                'Accept': "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-               'Accept-Language': "en-US,en;q=0.5", 'Accept-Encoding': "gzip, deflate, br",
+               'Accept-Language': "en-US,en;q=0.5", 
+               'Accept-Encoding': default_headers()['Accept-Encoding'],
                'Connection': "keep-alive", 'DNT': "1", 'Upgrade-Insecure-Requests': "1"}
 
     def __init__(self, url, auth=None, verbose=False, no_proxy=False,
@@ -48,13 +50,14 @@ class WebBot(Template):
         self._parsed = urlparse(url)
         self.url = self._parsed.geturl()
         if self._parsed.scheme == '' or self._parsed.netloc == '':
-            raise Exception("Bad URL")
+            raise ValueError("Bad URL")
         self.__auth = auth
         self.__ruagent = random_uagent
         self._set_session()
         self.logger.debug("Binding HTTP methods...")
         for m in ["delete", "get", "head", "options", "post", "put"]:
-            setattr(self, m, MethodType(WebBot._template(m), self))
+            if not hasattr(type(self), m):  # a child class can define its own method, e.g. PostBinBot.delete
+                setattr(self, m, MethodType(WebBot._template(m), self))
 
     def __print_request(self):
         """
@@ -107,7 +110,7 @@ class WebBot(Template):
         """
         try:
             self.session.close()
-        except:
+        except AttributeError:  # already closed
             pass
         self.session = None
 
@@ -154,50 +157,59 @@ class WebBot(Template):
     retrieve = download
 
     @try_and_warn("Request failed", trace=True)
-    def request(self, url=None, method="GET", data=None, aheaders=None, **kw):
+    def request(self, url=None, method="GET", data=None, aheaders=None, verify=None, timeout=None, **kw):
         """
         Get a Web page.
 
         :param url:      full URL or request path (to be added to self.url)
         :param method:   HTTP method
         :param data:     data to be sent (if applicable, i.e. for POST)
-        :param aheaders: additional HTTP headers (dictionary)
+        :param aheaders: additional HTTP headers (dictionary) ; None as a value removes the header
+        :param verify:   verify the HTTPS certificate ; by default, it is verified and, if this fails, the request is
+                          sent again without verification, with a warning
+        :param timeout:  timeout in seconds, as defined for requests (default: no timeout)
         :post:           self.response, self.soup populated
         """
         self.response = None
-        aheaders = aheaders or {}
         data = data or {}
-        if not isinstance(data, dict) and not isinstance(data, string_types):
+        if not isinstance(data, (dict, str, bytes)):
             raise ValueError("Bad input data")
-        if not isinstance(aheaders, dict):
+        if not isinstance(aheaders or {}, dict):
             raise ValueError("Bad input additional headers")
+        aheaders = dict(aheaders or {})
         self.logger.debug("Requesting with method {}...".format(method))
         url = self.url if url is None else urljoin(self.url, url)
         m = method.lower()
         if not hasattr(requests, m):
             self.logger.error("Bad request")
             raise AttributeError("requests has no method '{}'".format(m))
-        session_params = {'allow_redirects': kw.pop('allow_redirects', True)}
+        session_params = {'allow_redirects': kw.pop('allow_redirects', True), 'timeout': timeout}
         # handle request streaming (i.e. for downloads)
         session_params['stream'] = kw.pop('stream', False)
         # handle user agent randomization ; this allows to randomize the user agent at the request level and not the
         #  session one
         if kw.pop('random_uagent', False):
             aheaders['User-Agent'] = generate_user_agent()
+        # handle change in proxies configuration, honoring the exclusions from the system (i.e. NO_PROXY)
+        proxies = kw.pop('proxies', None)
+        if proxies is None:
+            proxies = {} if should_bypass_proxies(url, no_proxy=None) else self.session.proxies
+        session_params['proxies'] = proxies
         # now prepare the request
-        request = requests.Request(method, url, data=data or {}, headers=aheaders or {}, **kw)
+        request = requests.Request(method, url, data=data, headers=aheaders, **kw)
         self._request = self.session.prepare_request(request)
         self.__print_request()
-        # handle change in proxies configuration and send the request
-        session_params['proxies'] = kw.pop('proxies', None) or self.session.proxies
+        # send the request
         try:
-            self.response = self.session.send(self._request, **session_params)
-        except:
-            session_params['verify'] = False
-            self.response = self.session.send(self._request, **session_params)
-            self.logger.debug("HTTPS certificate NOT verified")
+            self.response = self.session.send(self._request, verify=verify is not False, **session_params)
+        except requests.exceptions.SSLError:
+            if verify is not None:
+                raise
+            self.logger.warning("HTTPS certificate NOT verified")
+            self.response = self.session.send(self._request, verify=False, **session_params)
         self.__print_response()
-        if hasattr(self, "parse"):
+        # a streamed response is left to the caller ; parsing it would consume it (and overwrite the last parsed page)
+        if hasattr(self, "parse") and not session_params['stream']:
             self.logger.debug("Parsing response...")
             self.parse()
             self.logger.debug("Parsing done.")
@@ -214,7 +226,7 @@ class WebBot(Template):
         if method == "get":
             def f(self, rqpath=None, params=None, aheaders=None, **k):
                 return self.request(rqpath, method.upper(), None, aheaders, params=params, **k)
-        if method in ["delete", "head", "options"]:
+        elif method in ["delete", "head", "options"]:
             def f(self, rqpath=None, aheaders=None, **k):
                 return self.request(rqpath, method.upper(), None, aheaders, **k)
         elif method in ["post", "put"]:

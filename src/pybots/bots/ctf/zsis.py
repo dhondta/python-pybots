@@ -9,7 +9,7 @@ import re
 from tinyscript.helpers.decorators import try_or_die
 
 from ...core.protocols.http import HTTPBot
-from ...core.utils.common import *
+from ._common import session_cookie
 
 
 __all__ = ["ZSISBot"]
@@ -17,13 +17,14 @@ __all__ = ["ZSISBot"]
 DOM = "ctf.zsis.hr"
 URL = "https://{}/challenges/".format(DOM)
 FLAG = re.compile(r'.*(FLAG\-\{.+\}).*')
-CFN = ".cookie"
 
 
 class ZSISBot(HTTPBot):
     """
     ZSISBot class implements an HTTP bot for solving challenges from the
      "Programming" category.
+
+    Note: The domain name of the website does not resolve anymore.
 
     :param cid:      challenge identifier
     :param cookie:   PHP session ID cookie
@@ -46,21 +47,13 @@ class ZSISBot(HTTPBot):
           # now, while exiting the context, the flag will be displayed if the
           #  answer was correct (or a message if wrong)
     """
-    def __init__(self, cid, cookie, *args, **kwargs):
+    def __init__(self, cid, cookie=None, *args, **kwargs):
         if not cid.endswith(".php"):
             cid += ".php"
         super(ZSISBot, self).__init__("{}{}".format(URL, cid), *args, **kwargs)
         self.answer = None
         self.cid = cid
-        # set the cookie
-        if cookie is None:
-            with open(CFN, 'r+') as f:
-                cookie = f.read().strip()
-        if not CKI.match(cookie):
-            raise Exception
-        if not cookie.startswith("PHPSESSID="):
-            cookie = "PHPSESSID={}".format(cookie)
-        self._set_cookie(cookie)
+        self._set_cookie(session_cookie(cookie))
 
     @try_or_die("Unexpected error")
     def postamble(self):
@@ -78,7 +71,7 @@ class ZSISBot(HTTPBot):
             self.logger.error("The answer is incorrect")
             return
         try:
-            self.flag = FLAG.match(self.response.text).group(1)
+            self.flag = FLAG.search(self.response.text).group(1)
             self.logger.info("Flag found: {}".format(self.flag))
         except AttributeError:
             self.logger.error("Could not retrieve the flag")

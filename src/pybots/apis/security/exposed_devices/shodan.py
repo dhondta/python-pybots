@@ -3,14 +3,14 @@
 
 """
 import re
-from six import string_types
+import simplejson
 from tinyscript.helpers.data.types.common import positive_int
 from tinyscript.helpers.data.types.network import *
 
 from ....core.utils.api import *
 
 
-__all__ = ["ShodanAPI", "ShodanExploitsAPI"]
+__all__ = ["ShodanAPI", "ShodanExploitsAPI", "ShodanStreamAPI"]
 
 
 class BaseAPI(API):
@@ -27,7 +27,7 @@ class BaseAPI(API):
         """
         r = []
         for f in facets:
-            if isinstance(f, string_types):
+            if isinstance(f, str):
                 r.append(f)
             elif isinstance(f, tuple) and len(f) == 2:
                 r.append("{}:{}".format(*f))
@@ -44,6 +44,9 @@ class BaseAPI(API):
         :param reqpath: request path
         """
         reqpath += "?key=%s" % self._api_key
+        # the JSON bot sets its content type for the whole session while Shodan expects forms, except with 'json=...'
+        if kwargs.get('data'):
+            kwargs['aheaders'] = {'Content-Type': None}
         super(BaseAPI, self)._request(reqpath, method, **kwargs)
 
     def _validate(self, **kwargs):
@@ -58,7 +61,7 @@ class BaseAPI(API):
             elif k == "domain":
                 domain_name(v)
             elif k == "filters":
-                if not isinstance(v, dict) and list(v.keys()) == ["ip"]:
+                if not isinstance(v, dict) or list(v.keys()) != ["ip"]:
                     raise ValueError("bad filters dictionary")
             elif k in ["history", "minify", "notify"]:
                 if not isinstance(v, bool):
@@ -66,11 +69,17 @@ class BaseAPI(API):
             elif k == "hostnames":
                 for hn in v:
                     hostname(hn)
-            elif k == "id" and not re.match(r"^[0-9A-Z]{16}$"):
-                raise ValueError("bad ID format, should be: [0-9A-Z]{16}")
+            elif k in ["id", "ids"]:
+                for i in ([v] if k == "id" else v):
+                    # NB: "default" is the notifier that is created with the account
+                    if not re.match(r"^([0-9A-Za-z]{16}|default)$", i):
+                        raise ValueError("bad ID format, should be: [0-9A-Za-z]{16}")
             elif k == "ips":
                 for ip in v:
                     ip_address(ip)
+            elif k == "networks":
+                for net in v:
+                    ip_address_network(net)
             elif k == "order":
                 if v not in ["asc", "desc"]:
                     raise ValueError("'order' must be one of: asc|desc")
@@ -196,7 +205,7 @@ class ShodanAPI(BaseAPI):
         self._request("get", "/notifier/%s" % id)
     
     @apicall
-    @invalidate("notifiers")
+    @invalidate("notifiers", "notifier")
     def notifier_delete(self, id):
         """
         Remove the notification service created for the user.
@@ -207,6 +216,7 @@ class ShodanAPI(BaseAPI):
         self._request("delete", "/notifier/%s" % id)
     
     @apicall
+    @invalidate("notifiers", "notifier")
     def notifier_edit(self, id, **data):
         """
         Update the parameters of a notifier.
@@ -214,7 +224,7 @@ class ShodanAPI(BaseAPI):
         :param id: notifier ID
         """
         self._validate(id=id)
-        self._request("put", "/notifier", data=data)
+        self._request("put", "/notifier/%s" % id, data=data)
     
     @apicall
     @invalidate("notifiers")
@@ -244,7 +254,6 @@ class ShodanAPI(BaseAPI):
     @apicall
     @private
     @invalidate("org")
-    @cache(3600)
     def org_member_add(self, user, notify=False):
         """
         Add a Shodan user to the organization and upgrade them.
@@ -255,7 +264,6 @@ class ShodanAPI(BaseAPI):
     @apicall
     @private
     @invalidate("org")
-    @cache(3600)
     def org_member_delete(self, user):
         """
         Remove and downgrade the provided member from the organization.
@@ -282,7 +290,7 @@ class ShodanAPI(BaseAPI):
         self._request("get", "/shodan/alert/%s/info" % id)
     
     @apicall
-    @invalidate("notifiers")
+    @invalidate("shodan_alerts")
     def shodan_alert_new(self, name, filters=None, expires=0):
         """
         Create a network alert for a defined IP/ netblock which can be used to subscribe to changes/ events that are
@@ -297,7 +305,19 @@ class ShodanAPI(BaseAPI):
         data = {'name': name, 'filters': filters}
         if expires > 0:
             data['expires'] = expires
-        self._request("post", "/shodan/alert", data=data)
+        self._request("post", "/shodan/alert", json=data)
+    
+    @apicall
+    @invalidate("shodan_alerts")
+    def shodan_alert_edit(self, id, filters):
+        """
+        Edit the network ranges that are monitored by the specified network alert.
+        
+        :param id:      alert ID
+        :param filters: object specifying the criteria that an alert should trigger
+        """
+        self._validate(id=id, filters=filters)
+        self._request("post", "/shodan/alert/%s" % id, json={'filters': filters})
     
     @apicall
     @invalidate("shodan_alerts")
@@ -311,7 +331,7 @@ class ShodanAPI(BaseAPI):
         self._request("delete", "/shodan/alert/%s" % id)
     
     @apicall
-    @cache(300)
+    @invalidate("shodan_alerts")
     def shodan_alert_notifier(self, id, notifier_id):
         """
         Add the specified notifier to the network alert. Notifications are only sent if triggers have also been enabled.
@@ -320,10 +340,10 @@ class ShodanAPI(BaseAPI):
         :param notifier_id: notifier ID
         """
         self._validate(ids=[id, notifier_id])
-        self._request("get", "/shodan/alert/%s/notifier/%s" % (id, notifier_id))
+        self._request("put", "/shodan/alert/%s/notifier/%s" % (id, notifier_id))
     
     @apicall
-    @invalidate("shodan_alert_notifier")
+    @invalidate("shodan_alerts")
     def shodan_alert_notifier_delete(self, id, notifier_id):
         """
         Remove the notification service from the alert. Notifications are only sent if triggers have also been enabled.
@@ -338,12 +358,12 @@ class ShodanAPI(BaseAPI):
     @cache(3600)
     def shodan_alert_triggers(self):
         """
-        Returns a listing of all the network alerts that are currently active on the account.
+        Returns a list of all the triggers that can be enabled on network alerts.
         """
         self._request("get", "/shodan/alert/triggers")
     
     @apicall
-    @cache(300)
+    @invalidate("shodan_alerts")
     def shodan_alert_trigger(self, id, trigger):
         """
         Get notifications when the specified trigger is met.
@@ -352,11 +372,10 @@ class ShodanAPI(BaseAPI):
         :param trigger: trigger name
         """
         self._validate(id=id, trigger=trigger)
-        self._request("get", "/shodan/alert/%s/trigger/%s" % (id, trigger))
+        self._request("put", "/shodan/alert/%s/trigger/%s" % (id, trigger))
     
     @apicall
-    @invalidate("shodan_alert_triggers", "shodan_alert_trigger")
-    @cache(300)
+    @invalidate("shodan_alerts")
     def shodan_alert_trigger_delete(self, id, trigger):
         """
         Stop getting notifications for the specified trigger.
@@ -368,7 +387,7 @@ class ShodanAPI(BaseAPI):
         self._request("delete", "/shodan/alert/%s/trigger/%s" % (id, trigger))
     
     @apicall
-    @cache(300)
+    @invalidate("shodan_alerts")
     def shodan_alert_trigger_ignore(self, id, trigger, service):
         """
         Ignore the specified service when it is matched for the trigger.
@@ -381,8 +400,7 @@ class ShodanAPI(BaseAPI):
         self._request("put", "/shodan/alert/%s/trigger/%s/ignore/%s" % (id, trigger, service))
     
     @apicall
-    @invalidate("shodan_alert_trigger_ignore")
-    @cache(300)
+    @invalidate("shodan_alerts")
     def shodan_alert_trigger_ignore_delete(self, id, trigger, service):
         """
         Start getting notifications again for the specified trigger.
@@ -413,7 +431,7 @@ class ShodanAPI(BaseAPI):
         :param dataset: name of the dataset
         """
         self._validate(dataset=dataset)
-        self._request("get", "/shodan/data", params={'dataset': dataset})
+        self._request("get", "/shodan/data/%s" % dataset)
     
     @apicall
     @cache(3600)
@@ -469,7 +487,7 @@ class ShodanAPI(BaseAPI):
             minify = kwargs.get('minify', False)
             facets = self._facet_str(*facets)
             self._validate(facets=facets, page=page, minify=minify)
-            params = {'page': page, 'minify': minify}
+            params.update({'page': page, 'minify': minify})
             if facets != "":
                 params['facets'] = facets
         self._request("get", "/shodan/host/search", params=params)
@@ -566,7 +584,14 @@ class ShodanAPI(BaseAPI):
         self._request("get", "/shodan/scan/%s" % id)
     
     @apicall
-    @cache(3600)
+    @cache(300)
+    def shodan_scans(self):
+        """
+        Returns a listing of all the on-demand scans that are currently active on the account.
+        """
+        self._request("get", "/shodan/scans")
+    
+    @apicall
     def shodan_scan_internet(self, port, protocol):
         """
         Request Shodan to crawl the Internet for a specific port.
@@ -584,7 +609,7 @@ class ShodanAPI(BaseAPI):
     
     @apicall
     @private
-    @invalidate("account_profile", "info")
+    @invalidate("account_profile", "info", "shodan_scans")
     def shodan_scan_new(self, *ips):
         """
         Request Shodan to crawl a network.
@@ -594,7 +619,7 @@ class ShodanAPI(BaseAPI):
         
         :param ips: comma-separated list of IPs or netblocks (in CIDR notation) that should get crawled
         """
-        self._validate(ips=ips)
+        self._validate(networks=ips)
         self._request("post", "/shodan/scan", data={'ips': ",".join(ips)})
     
     @apicall
@@ -619,12 +644,13 @@ class ShodanExploitsAPI(BaseAPI):
     Class for communicating with the API of ShodanExploits.
 
     Reference: https://developer.shodan.io/api/exploits/rest
+    Note:      https://exploits.shodan.io now redirects to https://cvedb.shodan.io ; this API seems to be retired.
 
     :param apikey: API key
     :param args:   JSONBot / API arguments
     :param kwargs: JSONBot keyword-arguments
     """
-    url = "https://exploits.shodan.io/api"
+    url = "https://exploits.shodan.io"
 
     @apicall
     @cache(300)
@@ -640,7 +666,7 @@ class ShodanExploitsAPI(BaseAPI):
         params = {'query': query}
         if facets != "":
             params['facets'] = facets
-        self._request("get", "/count", params=params)
+        self._request("get", "/api/count", params=params)
 
     @apicall
     @cache(3600)
@@ -658,14 +684,16 @@ class ShodanExploitsAPI(BaseAPI):
         params = {'query': query, 'page': page}
         if facets != "":
             params['facets'] = facets
-        self._request("get", "/search", params=params)
+        self._request("get", "/api/search", params=params)
 
 
 class ShodanStreamAPI(BaseAPI):
     """
-    Class for communicating with the API of ShodanStream.
+    Class for communicating with the Streaming API of Shodan. Each method is a generator that yields the banners (as
+     dictionaries) while they are collected.
 
-    Reference: https://developer.shodan.io/api/exploits/rest
+    Reference: https://developer.shodan.io/api/stream
+    Note:      The available streams depend on the API plan.
 
     :param apikey: API key
     :param args:   JSONBot / API arguments
@@ -673,8 +701,84 @@ class ShodanStreamAPI(BaseAPI):
     """
     url = "https://stream.shodan.io"
 
-    @private
-    def shodan_banners(self):
-        for line in self._request("get", "/shodan/banners", stream=True):
-            yield line
+    def _stream(self, reqpath, **params):
+        """
+        Generic stream method, yielding each JSON object received.
 
+        :param reqpath: request path
+        :param params:  additional parameters
+        """
+        self._request("get", reqpath, params=params, stream=True)
+        r = self._response
+        if r is None:
+            raise APIError("No response from {}".format(self.url))
+        try:
+            if r.status_code != 200:
+                try:
+                    message = r.json()['error']
+                except (KeyError, TypeError, ValueError):
+                    message = r.reason
+                raise APIError(message, r.status_code)
+            for line in r.iter_lines():
+                if line.strip():  # empty lines are sent for keeping the connection alive
+                    yield simplejson.loads(line)
+        finally:
+            r.close()
+
+    def alerts(self, id=None):
+        """
+        Subscribe to the banners discovered on the IP ranges of all the network alerts or of the given one.
+
+        :param id: alert ID
+        """
+        if id is not None:
+            self._validate(id=id)
+        return self._stream("/shodan/alert" + ("" if id is None else "/%s" % id))
+
+    def asn(self, *asns):
+        """
+        Subscribe to the banners of the given autonomous systems.
+
+        :param asns: list of AS numbers
+        """
+        return self._stream("/shodan/asn/%s" % ",".join(map(str, asns)))
+
+    def banners(self):
+        """
+        Subscribe to ALL the banners that Shodan collects.
+        """
+        return self._stream("/shodan/banners")
+
+    def countries(self, *countries):
+        """
+        Subscribe to the banners of the given countries.
+
+        :param countries: list of 2-letters country codes
+        """
+        return self._stream("/shodan/countries/%s" % ",".join(countries))
+
+    def custom(self, query):
+        """
+        Subscribe to the banners matching the given query.
+
+        :param query: Shodan search query
+        """
+        return self._stream("/shodan/custom", query=query)
+
+    def ports(self, *ports):
+        """
+        Subscribe to the banners of the given ports.
+
+        :param ports: list of port numbers
+        """
+        for port in ports:
+            self._validate(port=port)
+        return self._stream("/shodan/ports/%s" % ",".join(map(str, ports)))
+
+    def vulns(self, *vulns):
+        """
+        Subscribe to the banners affected by the given vulnerabilities.
+
+        :param vulns: list of CVE identifiers
+        """
+        return self._stream("/shodan/vulns/%s" % ",".join(vulns))

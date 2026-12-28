@@ -8,3 +8,9 @@ from .apis import *
 from .bots import *
 from .core import *
 
+from .apis import __all__ as _apis
+from .bots import __all__ as _bots
+from .core import __all__ as _core
+
+
+__all__ = _apis + _bots + _core

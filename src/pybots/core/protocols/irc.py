@@ -33,6 +33,7 @@ class IRCBot(SocketBot):
     """
     def __init__(self, host, port=6667, channel=None, nickname="ircbot", fullname="IRC Bot", *args, **kwargs):
         super(IRCBot, self).__init__(host, port, *args, **kwargs)
+        self.__line = ""  # incomplete line from the last received data
         if channel and not channel.startswith("#"):
             channel = "#" + channel
         self.channel = channel
@@ -44,12 +45,35 @@ class IRCBot(SocketBot):
         self.msg("nickserv", "iNOOPE")
         self.join(channel)
 
-    def close(self, exit=True):
+    def _receive(self, length=1024, disp=None):
+        """
+        Read data off the socket, answer to the PING messages (otherwise, the server ends the session) and check for
+         errors.
+
+        :param length: length of data to be read
+        :param disp:   display the received data
+        """
+        data = super(IRCBot, self)._receive(length, disp)
+        lines = (self.__line + data).split("\n")
+        self.__line = lines.pop()
+        for line in map(lambda l: l.rstrip("\r"), lines):
+            if line.startswith("PING "):
+                self.write("PONG {}".format(line[5:]), eol="\r\n")
+            elif line.startswith("ERROR"):
+                self.logger.error(line)
+                super(IRCBot, self).close()
+        return data
+
+    def close(self):
         """
         Close the IRC session.
         """
-        self.write("QUIT :End of session")
-        super(IRCBot, self).close(exit)
+        if self.socket is not None:
+            try:
+                self.socket.sendall(b"QUIT :End of session\r\n")
+            except OSError:  # connection already closed by the server
+                pass
+        super(IRCBot, self).close()
 
     def join(self, channel=None):
         """
@@ -62,29 +86,12 @@ class IRCBot(SocketBot):
             self.logger.debug("Joining channel {}...".format(channel))
             self.channel = channel
             self.write("JOIN {}".format(channel))
-            self.logger.debug("Handling PING if any...")
-            self.buffer = self.read()
-            if "PING " in self.buffer:
-                pong = self.buffer.split("PING ")[1].strip()
-                self.write("PING {}".format(pong), eol="\r\n")  
-                self.buffer = self.read()
+            self.buffer += self._receive()
+            if "PING " in self.buffer:  # the server waits for the answer to its PING before going further
+                self.buffer += self._receive()
 
     def msg(self, dest, msg):
         """
         Method for sending private messages.
         """
         self.write("PRIVMSG {} :{}".format(dest, msg), eol="\r\n")
-
-    def read(self, length=1024, disp=None):
-        """
-        Read a given length of bytes and check for errors.
-
-        :param length: length of data to be read
-        :param disp:   display the received data
-        """
-        data = super(IRCBot, self).read(length, disp)
-        if "ERROR" in data:
-            self.logger.error(data.strip())
-            self.close()
-        return data
-

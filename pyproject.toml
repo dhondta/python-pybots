@@ -5,6 +5,17 @@ build-backend = "setuptools.build_meta"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 
+[tool.coverage.run]
+source = ["pybots"]
+
+[tool.coverage.report]
+exclude_lines = [
+  'pragma: no cover',
+  'except ImportError:',
+  'except NameError:',
+  'raise NotImplementedError',
+]
+
 [tool.setuptools.dynamic]
 version = {attr = "pybots.__info__.__version__"}
 
@@ -22,21 +33,24 @@ authors = [
 description = "Devkit for quickly creating client robots for remote communications"
 license = {file = "LICENSE"}
 keywords = ["python", "development", "programming", "framework", "cli", "devkit", "robots"]
-requires-python = ">=3.8,<4"
+requires-python = ">=3.10,<4"
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
   "beautifulsoup4>=4.12.3",
   "pycountry>=24.6.1",
-  "requests>=2.32.2",  # SNYK-PYTHON-REQUESTS-6928867
   "simplejson>=3.19.3",
-  "tinyscript>=1.30.16",
+  "tinyscript>=1.30.28",
   "urllib3>=2.2.2",    # SNYK-PYTHON-URLLIB3-7267250
   "user_agent>=0.1.10",
 ]

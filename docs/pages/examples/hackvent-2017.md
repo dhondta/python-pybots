@@ -17,14 +17,14 @@ Let's code a bot that will request QRCodes and decode them until it matches a va
 
 ```python
 from qrtools import QR
-from pybots.http import HTTPBot
+from pybots import HTTPBot
 
 class Hackvent2017_Day06(HTTPBot):
     qr = QR()
     tmp_file = "/tmp/qrcode.png"
     
     def next(self):
-        self.get()
+        self.get(stream=True)
         with open(self.tmp_file, 'wb') as f:
             for chunk in self.response:
                 f.write(chunk)
@@ -108,7 +108,8 @@ The following NetCat bot then solves the challenge by using the patterns found i
 
 
 ```python
-from pybots.netcat import Netcat
+import re
+from pybots import Netcat
 
 FLAG = re.compile(r'HV17(\-[a-z0-9]{4}){5}', re.I)
 

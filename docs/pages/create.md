@@ -1,9 +1,21 @@
 ## Current Class Hierarchy
 
-![](imgs/bots.png)
+```
+Template
+├── SocketBot
+│   ├── IRCBot
+│   │   └── RootMeIRCBot
+│   └── TCPBot (alias: Netcat)
+└── WebBot
+    ├── HTTPBot
+    │   ├── GitRecoveryBot
+    │   ├── RingZer0Bot
+    │   └── ZSISBot
+    └── JSONBot
+        └── PostBinBot
+```
 
-!!! note "Diagram not exhaustive"
-    Some methods are not shown in this diagram as they are not necessary for developping new bots.
+The bots related to Web services inherit from an `API` class, which holds an `HTTPBot` or a `JSONBot` (see [API definition classes](core.md#api-definition-classes)).
 
 -----
 
@@ -14,7 +26,7 @@ The following steps are the recommended way to build a new general-purpose bot:
 1. Import the template and subclass it.
 
     ```python
-    from pybots.base.template import Template
+    from pybots.core.template import Template
     
     class MyBot(Template):
         ...
@@ -55,22 +67,16 @@ The following steps are the recommended way to build a new general-purpose bot:
             ...
     ```
 
-5. If a `close` method is to be used for gracefully closing the bot (e.g. a socket), this should be a static method and the connection object should be bound (at initialization) to the class instead of `self` so that `signal.signal(signal.SIGINT, MyBot.close)` can be declared at the end of the file for redefining the key interruption signal processing function. Also, it should not be forgetted to put `Template.shutdown()` at the end of the `close` static method as `MyBot.close` will simply overwrite `Template.shutdown` (initial function passed to the signal) when redefining the signal. An exemple is provided hereafter:
+5. If something must be gracefully closed (e.g. a socket), define a `close` method. It is called while exiting the context, including when an exception occurs or when the execution is interrupted.
 
     ```python
     class MyBot(Template):
         ...
         
-        @staticmethod
-        def close(exit=True):
-            try:
-                MyBot.connection.close()
-            except:
-                pass
-            if exit:
-                Template.shutdown()
-    
-    signal.signal(signal.SIGINT, MyBot.close)
+        def close(self):
+            if self.connection is not None:
+                self.connection.close()
+            self.connection = None
     ```
 
 6. Make extensive use of `self.logger` to log bot's actions for debugging (this will be very useful when creating more specific bots). Normally, each method should contain at least one call to `self.logger.debug` on average.
@@ -81,17 +87,17 @@ The following steps are the recommended way to build a new general-purpose bot:
 
 The following steps show how to create the `IRCBot` class:
 
-1. First, the best-suited general-purpose bot for this is `SocletBot`, for managing a socket connection to the remote host.
+1. First, the best-suited general-purpose bot for this is `SocketBot`, for managing a socket connection to the remote host.
 
     ```python
-    from pybots.general.ssocket import SocketBot
+    from pybots.core.ssocket import SocketBot
     ```
 
 2. The standard remote port for IRC is 6667 ; the argument can then be set with a default value.
 
     ```python
     class IRCBot(SocketBot):
-        def __init__(self, host, port=6667
+        def __init__(self, host, port=6667):
     ```
 
 3. IRC bot's initialization requires to provide a nickname (e.g. by default `ircbot`), eventually a fullname (e.g. by default `IRC Bot`) and also a channel. Note that other arguments can be simply passed to the parent class (for handling verbose mode and proxy bypass).
@@ -136,7 +142,7 @@ The following steps show how to create the `IRCBot` class:
             self.msg("nickserv", "iNOOPE")
     ```
 
-7. Moreover, a channel can be joined if input. It can be handled with the ping message in a public method so that new channels can be joined during the execution of bot's context.
+7. Moreover, a channel can be joined if input, in a public method so that new channels can be joined during the execution of bot's context.
 
     ```python
     class IRCBot(SocketBot):
@@ -149,11 +155,7 @@ The following steps show how to create the `IRCBot` class:
             if channel is not None:
                 self.channel = channel
                 self.write("JOIN {}".format(channel))
-                self.buffer = self.read()
-                if "PING " in self._hello:
-                    pong = self.buffer.split("PING ")[1].strip()
-                    self.write("PING {}".format(pong), eol="\r\n")  
-                    self.buffer = self.read()
+                self.buffer += self._receive()
     ```
 
 8. As private messages have a particular format, a public help method called `msg` can be added.
@@ -165,16 +167,19 @@ The following steps show how to create the `IRCBot` class:
             self.write("PRIVMSG {} :{}".format(dest, msg), eol="\r\n")
     ```
 
-9. Also, formal errors in the conversation itself can be reported, hence requiring the redefinition of the `read` method.
+9. Also, the server regularly sends `PING` messages that must be answered and can report errors. As every read method relies on `_receive`, this is the one to be redefined (the actual implementation also handles the lines that are split over multiple reads).
 
     ```python
     class IRCBot(SocketBot):
         ...
-        def read(self, length=1024, disp=None):
-            data = super(IRCBot, self).read(length, disp)
-            if "ERROR" in data:
-                self.logger.error(data.strip())
-                SocketBot.close()
+        def _receive(self, length=1024, disp=None):
+            data = super(IRCBot, self)._receive(length, disp)
+            for line in data.splitlines():
+                if line.startswith("PING "):
+                    self.write("PONG {}".format(line[5:]), eol="\r\n")
+                elif line.startswith("ERROR"):
+                    self.logger.error(line)
+                    self.close()
             return data
     ```
 
@@ -189,7 +194,7 @@ The following steps show how to create the `RootMeIRCBot` class:
 1. First, after reviewing *Programming* challenges from [Root-Me](https://www.root-me.org/), it can be figured out that the suited specific-purpose bot for these is `IRCBot`, for managing an IRC conversation.
 
     ```python
-    from pybots.specific.irc import IRCBot
+    from pybots import IRCBot
     ```
 
 2. The URL for the website is provided and is standard as well as the channel. There only remains to define the challenge identification number and the username to be used. Also, an `answer` attribute can be created (for further use).
@@ -203,7 +208,7 @@ The following steps show how to create the `RootMeIRCBot` class:
             self.cid = int(cid)
     ```
 
-3. There only remains to manage what happens before having the challenge data and what happens with the computed answer. This can be managed in the `preamble` and `postamble` methods. The succession of actions is determined by trial-and-error while using the bot embryo with `dips=True` as input argument in order to display the conversation and `verbose=True` to see the operations.
+3. There only remains to manage what happens before having the challenge data and what happens with the computed answer. This can be managed in the `preamble` and `postamble` methods. The succession of actions is determined by trial-and-error while using the bot embryo with `disp=True` as input argument in order to display the conversation and `verbose=True` to see the operations.
 
     ```python
     class RootMeIRCBot(IRCBot):

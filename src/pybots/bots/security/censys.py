@@ -2,7 +2,8 @@
 """Bot dedicated to Censys.
 
 """
-from collections import OrderedDict
+from copy import deepcopy
+from functools import wraps
 
 from ...apis import CensysAPI
 from ...core.utils.api import NoResultError
@@ -16,24 +17,25 @@ def _dn2dict(s):
     This utility function converts a string of type "O=val1, CN=val2, ..." into a dictionary
      {'Organization': "val1", 'CName': "val2", ...}.
     """
-    d = {}
+    d, k = {}, None
     for p in s.split(", "):
-        try:
-            k, v = p.split("=")
+        if "=" in p:
+            k, v = p.split("=", 1)
             k = "Organization" if k == "O" else "CName" if k == "CN" else "Country" if k == "C" else k
             d[k] = v
-        except ValueError:
+        elif k is not None:  # the value itself contains a comma
             d[k] += ", " + p
     return d
 
 
 def _getall(m):
     """
-    This decorator aims to make the given method consider all the available pages related to its request. This avoids
+    This wraps the given API call in order to make it consider all the available pages related to its request. This avoids
      rewriting loops for downloading them all when multiple pages of results are available.
     """
-    def _wrapper(self, *args, **kwargs):
-        r = m(self, *args, **kwargs)
+    @wraps(m, assigned=())
+    def _wrapper(*args, **kwargs):
+        r = deepcopy(m(*args, **kwargs))  # do not alter the cached result
         curr_page = args[1] if len(args) > 1 else kwargs.get('page', 1)
         if r['status'] != "ok" or r.get('metadata') is None or r['metadata']['count'] == 0:
             raise NoResultError()
@@ -49,14 +51,14 @@ def _getall(m):
                     kwargs.pop('page', None)
                 else:
                     kwargs['page'] = page
-                r2 = m(self, *args, **kwargs)
+                r2 = m(*args, **kwargs)
                 for k in r['metadata'].keys():
                     v1, v2 = r['metadata'][k], r2['metadata'][k]
                     if v1 != v2 and isinstance(v1, int):
                         r['metadata'][k] += r2['metadata'][k]
                 r['results'].extend(r2['results'])
             r['results'].sort(key=lambda x: x[list(x.keys())[0]])
-            del r['metadata']['page']
+            r['metadata'].pop('page', None)
         return r
     return _wrapper
 
@@ -81,8 +83,8 @@ class CensysBot(CensysAPI):
         kwargs['fields'] = kwargs.pop('fields', ["parsed"]) + ["tags"]
         for domain in domains:
             for cert in _getall(self.search.certificates)(domain, no_regex=True, **kwargs)['results']:
-                dom = _dn2dict(cert['parsed.subject_dn'])['CName']
-                if dom.endswith(domain):
+                dom = _dn2dict(cert['parsed.subject_dn']).get('CName', "")
+                if dom == domain or dom.endswith("." + domain):
                     found.setdefault(dom, [])
                     d = {'Fingerprint': cert['parsed.fingerprint_sha256'], 'Issuer': _dn2dict(cert['parsed.issuer_dn']),
                          'Names': cert['parsed.names']}
@@ -102,11 +104,8 @@ class CensysBot(CensysAPI):
         :param domains_path: path to the file with the list of domain names
         :return:             dictionary of hosts found on Censys
         """
-        found = []
         with open(domains_path) as f:
-            for d in f:
-                found.extend(self.hosts_from_certificate(d.strip(), **kwargs))
-        return list(set(found))
+            return self.hosts_from_certificate(*[d.strip() for d in f if d.strip() != ""], **kwargs)
     
     def hosts_from_ip(self, *ips):
         """
@@ -118,7 +117,7 @@ class CensysBot(CensysAPI):
         found = {}
         for ip in ips:
             r = _getall(self.search.ipv4)("ip: %s" % ip.strip(), fields=["ip", "protocols", "location.country"])
-            for h in r.get('results', r):
+            for h in r.get('results', []):
                 ip = h['ip']
                 found[ip] = {}
                 found[ip]['Ports'] = ", ".join(h.get('protocols', []))
@@ -133,9 +132,6 @@ class CensysBot(CensysAPI):
         :param ips_path: path to the file with the list of IP addresses or networks (in CIDR notation)
         :return:         dictionary of hosts found on Censys
         """
-        found = {}
         with open(ips_path) as f:
-            for ip in f:
-                found.update(self.hosts_from_ip(ip.strip()))
-        return found
+            return self.hosts_from_ip(*[ip for ip in f if ip.strip() != ""])
 

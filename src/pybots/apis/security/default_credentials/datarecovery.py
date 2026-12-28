@@ -36,17 +36,17 @@ class DataRecoveryAPI(SearchAPI):
             raise APIError("could not retrieve the list of DataRecovery")
         table = self._soup.find('div', attrs={'class': "table-responsive"}).find('table')
         self.headers = []
-        self._API__bot.json = {'data': []}  # fake the result of a JSON bot
-        for tr in table.find('tbody').findAll('tr'):
+        self._json = {'data': []}  # fake the result of a JSON bot
+        for tr in table.find('tbody').find_all('tr'):
             row = {}
-            if len(list(tr.findAll('td'))) == 0:
+            if len(list(tr.find_all('td'))) == 0:
                 if len(self.headers) > 0:
                     continue
-                for th in tr.findAll('th'):
+                for th in tr.find_all('th'):
                     h = th.find('span').text.lower().replace("model/name", "name").replace("manufacturer", "vendor")
                     self.headers.append(h.strip())
             else:
-                for i, td in enumerate(tr.findAll('td')):
+                for i, td in enumerate(tr.find_all('td')):
                     try:
                         k, v = API._sanitize(self.headers[i], td.find('span').text)
                         row[k] = v

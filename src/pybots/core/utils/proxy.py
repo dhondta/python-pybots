@@ -2,18 +2,10 @@
 """Functions for getting addresses of public proxies.
 
 """
-import simplejson
 import random
 import re
-try:  # Python3
-    from urllib.parse import urlparse
-except ImportError:  # Python2
-    from urlparse import urlparse
-try:
-    from pycountry import countries
-    pycountry_enabled = True
-except ImportError:
-    pycountry_enabled = False
+from pycountry import countries
+from urllib.parse import urlparse
 
 from .common import filter_sources
 from ..protocols.http import HTTPBot
@@ -25,24 +17,34 @@ __all__ = __features__ = [
 ]
 
 
-get_public_http_proxies_sources  = lambda: ["GatherProxy"]
-get_public_socks_proxies_sources = lambda: ["MyProxySocks4", "MyProxySocks5"]
+def __filter_sources(protocol, netloc=None):
+    """ Private function for getting the relevant classes of public proxies lists. """
+    return [cls for cls, _ in filter_sources(*[(cls, cls.url) for cls in PROXY_SOURCES[protocol]], netloc=netloc)]
 
 
-def __find_public_proxy(protocol="http", country=None, netloc=None, verbose=False):
-    """ Private function for calling the right public proxy finding method. """
-    l = eval("find_public_{}_proxies_list(country, netloc, verbose)".format(protocol.lower()))
-    if len(l) > 0:
-        return random.choice(l)
+def __find_public_proxies_list(protocol, country=None, netloc=None, verbose=False):
+    """ Private function for getting the proxies from the first source that provides some. """
+    for cls in __filter_sources(protocol, netloc):
+        source = cls(verbose=verbose)
+        proxies = source.get(country=country) if source.enabled else []
+        if len(proxies) > 0:
+            return proxies
+    return []
 
 
-def __find_public_proxies_list(protocol="http", country=None, netloc=None,
-                               verbose=False):
-    """ Private function for calling the right public proxy listing method. """
-    for proxy_lst_cls in filter_sources("PUB_{}_PROXY_SOURCES".format(protocol.upper()), netloc):
-        p = eval(proxy_lst_cls)(verbose=verbose)
-        if p.enabled:
-            return p.get(country=country)
+def __get_sources(protocol):
+    """ Private function for listing the network locations of the sources. """
+    return sorted(set(urlparse(cls.url).netloc for cls in PROXY_SOURCES[protocol]))
+
+
+def get_public_http_proxies_sources():
+    """ List the network locations of the sources of public HTTP proxies. """
+    return __get_sources("http")
+
+
+def get_public_socks_proxies_sources():
+    """ List the network locations of the sources of public Socks proxies. """
+    return __get_sources("socks")
 
 
 def find_public_http_proxy(country=None, netloc=None, verbose=False):
@@ -51,10 +53,11 @@ def find_public_http_proxy(country=None, netloc=None, verbose=False):
 
     :param country: origin country of the public proxy
     :param netloc:  network location of the source for public proxy lookup
-    :param verbose: enable lookup bot's versbose mode
+    :param verbose: enable lookup bot's verbose mode
     :return:        public HTTP proxy address
     """
-    return __find_public_proxy("http", country=country, netloc=netloc, verbose=verbose)
+    proxies = find_public_http_proxies_list(country, netloc, verbose)
+    return random.choice(proxies) if len(proxies) > 0 else None
 
 
 def find_public_socks_proxy(country=None, netloc=None, verbose=False):
@@ -63,10 +66,11 @@ def find_public_socks_proxy(country=None, netloc=None, verbose=False):
 
     :param country: origin country of the public proxy
     :param netloc:  network location of the source for public proxy lookup
-    :param verbose: enable lookup bot's versbose mode
+    :param verbose: enable lookup bot's verbose mode
     :return:        public Socks proxy address
     """
-    return __find_public_proxy("socks", country=country, netloc=netloc, verbose=verbose)
+    proxies = find_public_socks_proxies_list(country, netloc, verbose)
+    return random.choice(proxies) if len(proxies) > 0 else None
 
 
 def find_public_http_proxies_list(country=None, netloc=None, verbose=False):
@@ -75,7 +79,7 @@ def find_public_http_proxies_list(country=None, netloc=None, verbose=False):
 
     :param country: origin country of the public proxy
     :param netloc:  network location of the source for public proxy lookup
-    :param verbose: enable lookup bot's versbose mode
+    :param verbose: enable lookup bot's verbose mode
     :return:        list of public HTTP proxy addresses
     """
     return __find_public_proxies_list("http", country=country, netloc=netloc, verbose=verbose)
@@ -87,17 +91,20 @@ def find_public_socks_proxies_list(country=None, netloc=None, verbose=False):
 
     :param country: origin country of the public proxy
     :param netloc:  network location of the source for public proxy lookup
-    :param verbose: enable lookup bot's versbose mode
-    :return:        list of public HTTP proxy addresses
+    :param verbose: enable lookup bot's verbose mode
+    :return:        list of public Socks proxy addresses
     """
     return __find_public_proxies_list("socks", country=country, netloc=netloc, verbose=verbose)
 
 
 class PublicProxyList(object):
+    """
+    Base class for a source of public proxies.
+
+    :param test:    test whether the source is available
+    :param verbose: enable lookup bot's verbose mode
+    """
     def __init__(self, test=True, verbose=False):
-        """
-        Check if the given URL is valid at initialization.
-        """
         url = urlparse(getattr(self, "url", ""))
         if url.netloc == "":
             raise ValueError("Public proxy URL not set correctly")
@@ -105,10 +112,11 @@ class PublicProxyList(object):
         self.base = "{}://{}".format(url.scheme, url.netloc)
         self.path = url.path
         self.verbose = verbose
+        self.enabled = True
         if test:
             with HTTPBot(self.base, verbose=verbose) as bot:
-                bot.get()
-                self.enabled = bot.response.status_code == 200
+                bot.get(timeout=10)
+                self.enabled = bot.response is not None and bot.response.status_code == 200
 
     def get(self, *args, **kwargs):
         """
@@ -117,84 +125,54 @@ class PublicProxyList(object):
         return []
 
 
-class GatherProxy(PublicProxyList):
-    url = "http://www.gatherproxy.com/proxylist/country/"
+class MyProxy(PublicProxyList):
+    """
+    Base class for the lists of my-proxy.com, whose entries are formatted as "[ip]:[port]#[country]".
+    """
+    protocol = None
 
     def get(self, country=None, *args, **kwargs):
         """
-        Retrieve and parse the list of public proxies from GatherProxy.
+        Retrieve and parse the list of public proxies.
         
-        :param country: public proxy hosting country name
+        :param country: public proxy hosting country, as a name or a code (i.e. "Belgium", "BE" or "BEL")
         :return:        list of available public proxies
         """
-        proxies = []
-        # get the list from the Web page
-        with HTTPBot(self.base, verbose=self.verbose) as bot:
-            if country is None:
-                bot.get()
-            else:
-                bot.get(self.path, params={'c': country})
-            soup = bot.soup
-        # proxy entries are dynamically computed ; parse the scripts searching for entries to be converted to JSON
-        _ = soup.find_all('script')
-        p = "gp.insertPrx("
-        _ = filter(lambda x: p in x.text, _)
-        _ = map(lambda x: simplejson.loads(x.encode('utf-8').split(p, 1)[1].split(")", 1)[0]), _)
-        _ = filter(lambda x: x['PROXY_TYPE'] == "Transparent", _)
-        _ = filter(lambda x: x['PROXY_STATUS'] == "OK", _)
-        # now collect proxy addresses and ports
-        for p in _:
-            proxies.append("http://%s:%s/" % (p['PROXY_IP'], int(p['PROXY_PORT'], 16)))
-        return proxies
-
-
-class MyProxySocks4(PublicProxyList):
-    url = "https://www.my-proxy.com/free-socks-4-proxy.html"
-    version = 4
-
-    def get(self, country=None, *args, **kwargs):
-        """
-        Retrieve and parse the list of public proxies from GatherProxy.
-        
-        :param country: public proxy hosting country 2-uppercase format or country name if pycountry installed
-        :return:        list of available public proxies
-        """
-        proxies = []
-        # convert the country if necessary
         if country is not None:
-            if pycountry_enabled:
-                if not re.match(r'^[A-Z]{2}$', country):
-                    converted = False
-                    for arg in ["name", "official_name", "alpha_3"]:
-                        try:
-                            country = countries.get(**{arg: country}).alpha_2
-                            converted = True
-                            break
-                        except KeyError:
-                            pass
-                    if not converted:
-                        self.logger.error("Input country does not exist")
-                        return []
-            elif not re.match(r'^[A-Z]{2}$', country):
-                self.logger.error("Bad country")
-                return []
+            try:
+                country = countries.lookup(country).alpha_2
+            except LookupError:
+                raise ValueError("Bad country '{}'".format(country))
         # get the list from the Web page
         with HTTPBot(self.base, verbose=self.verbose) as bot:
-            bot.get()
+            bot.get(self.path, timeout=10)
             soup = bot.soup
         # now collect proxy addresses and ports
-        try:
-            _ = soup.find_all('div', {'class': "list"})[0]
-            for entry in _.text.split("<br>"):
-                proxy, country_code = entry.split('#')
-                if country is None or country_code == country:
-                    proxies.append("socks{}://{}/".format(self.version, proxy))
-        except:
-            pass
+        proxies = []
+        for block in (soup.find_all('div', {'class': "list"}) if soup else []):
+            for entry in block.get_text("\n").split("\n"):
+                m = re.match(r"^\s*([0-9.]+:\d{1,5})#([A-Z]{2})\s*$", entry)
+                if m and country in [None, m.group(2)]:
+                    proxies.append("{}://{}".format(self.protocol, m.group(1)))
         return proxies
 
 
-class MyProxySocks5(MyProxySocks4):
-    url = "https://www.my-proxy.com/free-socks-5-proxy.html"
-    version = 5
+class MyProxyHttp(MyProxy):
+    url = "https://www.my-proxy.com/free-proxy-list.html"
+    protocol = "http"
 
+
+class MyProxySocks4(MyProxy):
+    url = "https://www.my-proxy.com/free-socks-4-proxy.html"
+    protocol = "socks4"
+
+
+class MyProxySocks5(MyProxy):
+    url = "https://www.my-proxy.com/free-socks-5-proxy.html"
+    protocol = "socks5"
+
+
+PROXY_SOURCES = {
+    'http':  [MyProxyHttp],
+    'socks': [MyProxySocks4, MyProxySocks5],
+}

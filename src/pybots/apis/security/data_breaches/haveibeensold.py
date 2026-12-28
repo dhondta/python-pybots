@@ -14,13 +14,16 @@ class HaveIBeenSoldAPI(API):
     """
     Class for communicating with the API of HaveIBeenSold.
     
+    Note: The service has been discontinued and its domain now redirects to an unrelated website.
+    
     :param kwargs: JSONBot / API keyword-arguments
     """
     url = "https://haveibeensold.app"
     
     def __init__(self, **kwargs):
+        # do not let the email addresses to be checked be sent to the new owner of the domain
+        raise NotImplementedError("HaveIBeenSold has been discontinued ; its domain now belongs to a third party.")
         super(HaveIBeenSoldAPI, self).__init__(None, **kwargs)
-        kwargs['random_uagent'] = True
         s = self._session.headers
         s['Content-Type'] = "application/x-www-form-urlencoded"
         s['Origin'] = s['Referer'] = self.url
@@ -35,7 +38,7 @@ class HaveIBeenSoldAPI(API):
                 continue
             if k == "action":
                 if v not in ["add", "check", "del"]:
-                    raise ValueError("bad action (shoud be add|check|del)")
+                    raise ValueError("bad action (should be add|check|del)")
             elif k == "email":
                 email_address(v)
     
