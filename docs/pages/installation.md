@@ -10,6 +10,7 @@ pip install pybots
 
 **Package** | **Purpose**
 --- | ---
+`dnstwist`, `dnspython` | Finding lookalike domains with [`LookalikeBot`](bots.md#lookalikebot) ; install them with `pip install pybots[lookalike]`
 `jmespath`, `jsonpath`, `yaql` | Search backends for the API's inheriting from [`SearchAPI`](core.md#searchapi)
 `selenium` | Getting a Cloudflare security clearance (`pybots.core.utils.get_clearance`)
 

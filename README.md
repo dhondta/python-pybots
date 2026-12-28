@@ -21,7 +21,7 @@ pip install pybots
 * **One interface**: every bot is a context manager that connects, logs and closes properly, even when an error occurs.
 * **Many protocols**: HTTP, JSON, TCP, UDP, IRC, Telnet, FTP, SMTP and even local programs.
 * **Ready for real networks**: system proxy settings, TLS, timeouts and cookies are handled for you.
-* **Security services included**: Shodan, Have I Been Pwned?, VirusTotal, DeHashed, ...
+* **Security services included**: Shodan, Censys, Have I Been Pwned?, VirusTotal, vulnerabilities, certificates, ransomware, ...
 * **Easy to extend**: subclass a bot or add a mixin, e.g. for crawling a website.
 
 PyBots requires Python 3.10 or later. See the [documentation](https://python-pybots.readthedocs.io/en/latest/) for the details.
@@ -161,12 +161,21 @@ These bots are built upon an API layer that defines corresponding interfaces to 
 
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
-[`CensysBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#censysbot) | JSON bot that checks for IP's and domains (based on the API v1, retired by Censys)
+[`AbuseCHBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#abusechbot) | JSON bot that checks whether hosts are linked to malware (URLhaus and ThreatFox)
+[`CensysBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#censysbot) | JSON bot that checks for IP's and domains (Censys Platform)
+[`CertSpotterBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#certspotterbot) | JSON bot that lists the certificates and host names of domains
 `GhostProjectBot` | Web bot that checks for emails (disabled ; the service has become paid)
+[`GreyNoiseBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#greynoisebot) | JSON bot that tells which addresses scan the Internet
 [`HaveIBeenPwnedBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#haveibeenpwnedbot) | JSON bot that checks for emails and domains ; see also `PwnedPasswordsBot` for the passwords
 `HaveIBeenSoldBot` | JSON bot that checks for emails (disabled ; the service has been discontinued)
+[`InternetDBBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#internetdbbot) | JSON bot that gets the open ports and vulnerabilities of IP's, without API key
+[`LeakIXBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#leakixbot) | JSON bot that gets the exposed services and leaks of hosts and domains
+[`LookalikeBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#lookalikebot) | Bot that finds the registered domains imitating yours (requires `dnstwist`)
+[`NetlasBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#netlasbot) | JSON bot that gets the open ports and software of hosts
 `NuclearLeaksBot` | Web bot that checks for emails and domains (website offline)
+[`RansomwareLiveBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#ransomwarelivebot) | JSON bot that checks for organizations among the victims of ransomware
 [`ShodanBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#shodanbot) | JSON bot that checks for IP's
+[`VulnBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#vulnbot) | JSON bot that sorts vulnerabilities by actual risk (KEV, EPSS, CVSS)
 
 ### Utility Services
 
@@ -182,6 +191,7 @@ These classes have no dedicated bot but can be used the same way, as context man
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
 CIRT.net, DataRecovery, PasswordsDatabase, RouterPasswords | For searching for default credentials
+CVEDB, EPSS, KEV, NVD, OSV | For getting information about vulnerabilities (see also `VulnBot`)
 DeHashed | For searching for leaked accounts (API v2, requires an API key)
 Shodan (streaming) | For receiving the banners while they are collected
 VirusTotal | For scanning files and URL's and getting their reports (API v2, requires an API key)

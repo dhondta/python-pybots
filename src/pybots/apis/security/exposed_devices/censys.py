@@ -5,10 +5,12 @@
 import re
 from tinyscript.helpers.data.types import *
 
+from .._common import ip_address, ServiceMixin
+from .._common import domain_name as _domain_name
 from ....core.utils.api import *
 
 
-__all__ = ["CensysAPI"]
+__all__ = ["CensysAPI", "CensysPlatformAPI"]
 
 
 class CensysAPI(API):
@@ -17,7 +19,7 @@ class CensysAPI(API):
     
     Reference: https://censys.io/api
     Note:      All API methods are rate-limited to 1 request/second.
-    Warning:   This implements the API v1, which Censys has retired ; it needs to be ported to the Censys Platform API.
+    Warning:   This implements the API v1, which Censys has retired ; use CensysPlatformAPI instead.
 
     :param api_id:     API id
     :param api_secret: API secret
@@ -224,3 +226,97 @@ class CensysAPI(API):
         self._view("websites", id)
     view_website.__doc__ = _view.__doc__.format("website")
 
+
+
+class CensysPlatformAPI(ServiceMixin, API):
+    """
+    Class for communicating with the API of the Censys Platform, which replaces the previous ones.
+
+    Reference: https://docs.censys.com/reference/get-started
+    Note:      The requests consume credits. The free accounts can only look up hosts, web properties and certificates.
+
+    :param token:           personal access token
+    :param organization_id: identifier of the organization whose credits are to be used (default: those of the free account)
+    :param kwargs:          JSONBot / API keyword-arguments
+    """
+    url = "https://api.platform.censys.io"
+
+    def __init__(self, token=None, organization_id=None, **kwargs):
+        super(CensysPlatformAPI, self).__init__(token, **kwargs)
+        self._check_apikey("missing personal access token")
+        self.__params = {'organization_id': organization_id} if organization_id else {}
+
+    @time_throttle(1)
+    def _request(self, reqpath, method="GET", **kwargs):
+        """
+        Generic request method, adding the credentials.
+        """
+        return self._fetch("/v3/global" + reqpath, method, params=self.__params,
+                           aheaders={'Authorization': "Bearer " + self._api_key}, **kwargs)['result']
+
+    @apicall
+    @cache(3600)
+    def certificate(self, fingerprint):
+        """
+        Get a certificate.
+
+        :param fingerprint: SHA-256 fingerprint of the certificate
+        """
+        if not re.match(r"^[0-9a-fA-F]{64}$", fingerprint):
+            raise ValueError("Bad SHA-256 fingerprint")
+        return self._request("/asset/certificate/" + fingerprint.lower())['resource']
+
+    @apicall
+    @cache(3600)
+    def host(self, ip):
+        """
+        Get a host, with its services.
+
+        :param ip: IP address
+        """
+        return self._request("/asset/host/%s" % ip_address(ip))['resource']
+
+    @apicall
+    @cache(3600)
+    def hosts(self, *ips):
+        """
+        Get multiple hosts, using one request per 100 hosts.
+
+        :param ips: IP addresses
+        :return:    dictionary of the hosts by IP address, without those that are unknown
+        """
+        ids, hosts = {ip: str(ip_address(ip)) for ip in ips}, {}
+        unique = sorted(set(ids.values()))
+        for i in range(0, len(unique), 100):
+            for h in self._request("/asset/host", "POST", json={'host_ids': unique[i:i+100]}) or []:
+                hosts[str(ip_address(h['resource']['ip']))] = h['resource']
+        return {ip: hosts[id] for ip, id in ids.items() if id in hosts}
+
+    @apicall
+    @cache(3600)
+    def webproperty(self, hostname, port=443):
+        """
+        Get a web property, that is, what is served for a given host name.
+
+        :param hostname: host name
+        :param port:     port number
+        """
+        return self._request("/asset/webproperty/%s%%3A%d" % (_domain_name(hostname), port))['resource']
+
+    @apicall
+    @cache(3600)
+    def search(self, query, page_token=None, page_size=100, fields=None):
+        """
+        Search for hosts, web properties and certificates (not available with a free account).
+
+        :param query:      query, e.g. "host.services: (protocol=SSH and not port: 22)"
+        :param page_token: token of the page, as given by 'next_page_token' in the previous results
+        :param page_size:  number of results (up to 100)
+        :param fields:     list of the only fields to be returned
+        """
+        data = {'query': query, 'page_size': page_size}
+        if page_token:
+            data['page_token'] = page_token
+        if fields:
+            data['fields'] = fields
+        return self._request("/search/query", "POST", json=data)

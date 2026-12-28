@@ -158,7 +158,7 @@ All these examples can be run as is, except the last one, which needs your own m
 
 -   **[Query security services](apis.md)**
 
-    Shodan, Have I Been Pwned?, VirusTotal, DeHashed and default credentials.
+    Shodan, Censys, Have I Been Pwned?, VirusTotal, vulnerabilities, certificates, ransomware, lookalike domains and more.
 
 -   **[Copy a recipe](examples/recipes.md)**
 

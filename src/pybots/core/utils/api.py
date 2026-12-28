@@ -390,6 +390,7 @@ class API(metaclass=MetaAPI):
 
 class APIError(Exception):
     def __init__(self, message, code=None):
+        self.code = code
         if code:
             message = "{} ({})".format(message, code)
         super(APIError, self).__init__(message)

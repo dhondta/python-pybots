@@ -2,11 +2,11 @@
 """Bot dedicated to Censys.
 
 """
-from copy import deepcopy
-from functools import wraps
+from datetime import datetime, timezone
 
-from ...apis import CensysAPI
-from ...core.utils.api import NoResultError
+from ._common import *
+from ._common import MAX_ADDRESSES
+from ...apis import CensysPlatformAPI
 
 
 __all__ = ["CensysBot"]
@@ -28,72 +28,46 @@ def _dn2dict(s):
     return d
 
 
-def _getall(m):
+class CensysBot(CensysPlatformAPI):
     """
-    This wraps the given API call in order to make it consider all the available pages related to its request. This avoids
-     rewriting loops for downloading them all when multiple pages of results are available.
-    """
-    @wraps(m, assigned=())
-    def _wrapper(*args, **kwargs):
-        r = deepcopy(m(*args, **kwargs))  # do not alter the cached result
-        curr_page = args[1] if len(args) > 1 else kwargs.get('page', 1)
-        if r['status'] != "ok" or r.get('metadata') is None or r['metadata']['count'] == 0:
-            raise NoResultError()
-        if r['metadata']['pages'] > 1:
-            pages = list(range(1, r['metadata']['pages'] + 1))
-            pages.remove(curr_page)
-            for page in pages:
-                # CONVENTION: when relevant, 'page' appears as the SECOND argument in 'args'
-                #  therefore, if 'args' has at least 2 elements, use it for completing the 'page' parameter ;
-                #  otherwise, use 'kwargs'
-                if len(args) > 1:
-                    args = args[:1] + (page,) + args[2:]
-                    kwargs.pop('page', None)
-                else:
-                    kwargs['page'] = page
-                r2 = m(*args, **kwargs)
-                for k in r['metadata'].keys():
-                    v1, v2 = r['metadata'][k], r2['metadata'][k]
-                    if v1 != v2 and isinstance(v1, int):
-                        r['metadata'][k] += r2['metadata'][k]
-                r['results'].extend(r2['results'])
-            r['results'].sort(key=lambda x: x[list(x.keys())[0]])
-            r['metadata'].pop('page', None)
-        return r
-    return _wrapper
+    Class for requesting multiple information using the API of the Censys Platform.
 
-
-class CensysBot(CensysAPI):
+    :param token:           personal access token
+    :param organization_id: identifier of the organization whose credits are to be used
+    :param kwargs:          JSONBot / API keyword-arguments
     """
-    Class for requesting multiple information using the Censys API.
-
-    :param api_id:     API identifier
-    :param api_secret: API secret
-    :param args:       JSONBot / API arguments
-    :param kwargs:     JSONBot keyword-arguments
-    """
-    def hosts_from_certificate(self, *domains, **kwargs):
+    def hosts_from_certificate(self, *domains, expired=True):
         """
-        Enumerate hostnames for the input domains from the Certificate Transparency Logs.
+        Enumerate host names for the input domains from the certificates. This relies on the search feature, which is not
+         available with a free account ; CertSpotterBot provides a similar feature for free.
         
         :param domains: list of domains
-        :return:        dictionary of domain names found with their fingerprints
+        :param expired: include the expired certificates
+        :return:        dictionary of host names found with their certificates
         """
-        found, expired, _ = {}, kwargs.pop('expired', True), kwargs.pop('no_regex', None)
-        kwargs['fields'] = kwargs.pop('fields', ["parsed"]) + ["tags"]
+        found, now = {}, datetime.now(timezone.utc)
         for domain in domains:
-            for cert in _getall(self.search.certificates)(domain, no_regex=True, **kwargs)['results']:
-                dom = _dn2dict(cert['parsed.subject_dn']).get('CName', "")
-                if dom == domain or dom.endswith("." + domain):
-                    found.setdefault(dom, [])
-                    d = {'Fingerprint': cert['parsed.fingerprint_sha256'], 'Issuer': _dn2dict(cert['parsed.issuer_dn']),
-                         'Names': cert['parsed.names']}
-                    if not expired:
-                        if "expired" in cert['tags']:
-                            continue
-                    else:
-                        d['Expired'] = "expired" in cert['tags']
-                    found[dom].append(d)
+            domain, token = domain.strip().lower(), None
+            while True:
+                page = self.search('cert.names: "%s"' % domain, page_token=token)
+                for hit in page.get('hits') or []:
+                    cert = hit.get('certificate_v1', {}).get('resource')
+                    if cert is None:
+                        continue
+                    parsed = cert.get('parsed') or {}
+                    end = (parsed.get('validity_period') or {}).get('not_after')
+                    is_expired = end is not None and datetime.fromisoformat(end.replace("Z", "+00:00")) < now
+                    if is_expired and not expired:
+                        continue
+                    names = cert.get('names') or []
+                    d = {'Fingerprint': cert['fingerprint_sha256'], 'Issuer': _dn2dict(parsed.get('issuer_dn') or ""),
+                         'Names': names, 'Expired': is_expired}
+                    for name in names:
+                        if name == domain or name.endswith("." + domain):
+                            found.setdefault(name, []).append(d)
+                token = page.get('next_page_token')
+                if not token:
+                    break
         return found
     hosts_from_certificates = hosts_from_certificate
     
@@ -102,36 +76,33 @@ class CensysBot(CensysAPI):
         Check a list of domain names from a given file.
         
         :param domains_path: path to the file with the list of domain names
-        :return:             dictionary of hosts found on Censys
+        :return:             dictionary of host names found with their certificates
         """
-        with open(domains_path) as f:
-            return self.hosts_from_certificate(*[d.strip() for d in f if d.strip() != ""], **kwargs)
+        return self.hosts_from_certificate(*read_items(domains_path), **kwargs)
     
-    def hosts_from_ip(self, *ips):
+    def hosts_from_ip(self, *ips, limit=MAX_ADDRESSES):
         """
         Check a list of IP addresses from the given arguments.
         
-        :param ips: list of IP addresses or networks (in CIDR notation)
-        :return:    dictionary of hosts found on Censys
+        :param ips:   list of IP addresses or networks (in CIDR notation)
+        :param limit: maximum number of addresses, as each one consumes credits
+        :return:      dictionary of the hosts that have open ports
         """
         found = {}
-        for ip in ips:
-            r = _getall(self.search.ipv4)("ip: %s" % ip.strip(), fields=["ip", "protocols", "location.country"])
-            for h in r.get('results', []):
-                ip = h['ip']
-                found[ip] = {}
-                found[ip]['Ports'] = ", ".join(h.get('protocols', []))
-                found[ip]['Country'] = h.get('location.country', "")
+        for ip, host in (self.hosts(*expand(ips, limit)) or {}).items():
+            services = host.get('services') or []
+            if len(services) > 0:
+                ports = sorted({(s['port'], (s.get('protocol') or "unknown").lower()) for s in services})
+                found[ip] = {'Ports': ", ".join("%d/%s" % p for p in ports),
+                             'Country': (host.get('location') or {}).get('country') or ""}
         return found
     hosts_from_ips = hosts_from_ip
     
-    def hosts_from_ips_file(self, ips_path):
+    def hosts_from_ips_file(self, ips_path, **kwargs):
         """
         Check a list of IP addresses from a given file.
         
         :param ips_path: path to the file with the list of IP addresses or networks (in CIDR notation)
-        :return:         dictionary of hosts found on Censys
+        :return:         dictionary of the hosts that have open ports
         """
-        with open(ips_path) as f:
-            return self.hosts_from_ip(*[ip for ip in f if ip.strip() != ""])
-
+        return self.hosts_from_ip(*read_items(ips_path), **kwargs)

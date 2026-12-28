@@ -56,6 +56,9 @@ dependencies = [
 ]
 dynamic = ["version"]
 
+[project.optional-dependencies]
+lookalike = ["dnspython>=2.6.1", "dnstwist>=20250130"]
+
 [project.readme]
 file = "README.md"
 content-type = "text/markdown"

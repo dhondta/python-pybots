@@ -4,27 +4,98 @@
 
 These bots add bulk operations to the related [API classes](apis.md).
 
-### `CensysBot`
+**Question** | **Bots** | **Credentials**
+--- | --- | ---
+Which ports are open on my hosts? | [`InternetDBBot`](#internetdbbot), [`NetlasBot`](#netlasbot), [`ShodanBot`](#shodanbot), [`CensysBot`](#censysbot), [`LeakIXBot`](#leakixbot) | None for the first two
+Which vulnerabilities do I have to fix first? | [`VulnBot`](#vulnbot) | None
+Which certificates and subdomains exist for my domains? | [`CertSpotterBot`](#certspotterbot) | None
+Which domains imitate mine? | [`LookalikeBot`](#lookalikebot) | None
+Were my accounts or passwords leaked? | [`HaveIBeenPwnedBot`](#haveibeenpwnedbot), [`PwnedPasswordsBot`](#pwnedpasswordsbot) | None, except for searching by account
+Are my hosts compromised? | [`AbuseCHBot`](#abusechbot), [`GreyNoiseBot`](#greynoisebot) | Free key for the first one
+Are my suppliers victims of ransomware? | [`RansomwareLiveBot`](#ransomwarelivebot) | None
 
-This bot relies on the `CensysAPI` and aims to perform some common requests about hosts listed on Censys. It does not work anymore, until the API class is ported to the new API of Censys.
+The files hold one item per line ; the bots added since version 2.3.0 ignore the lines starting with `#`. When some items of a list cannot be checked, these bots still return the other ones: see the log messages and the `errors` attribute.
 
-```python
-with CensysBot(api_id, api_secret) as bot:
-    result = bot.hosts_from_ips_file(ips_path)
-```
+### `AbuseCHBot`
+
+This bot checks whether hosts are linked to malware, using both [URLhaus](https://urlhaus.abuse.ch) and [ThreatFox](https://threatfox.abuse.ch). It requires a free [Auth-Key](https://auth.abuse.ch). Only the hosts that are listed are returned.
 
 **Method** | **Description**
 --- | ---
-`hosts_from_ip(*ips)`, `hosts_from_ips_file(path)` | Get the open ports and the country of IP addresses or networks
-`hosts_from_certificate(*domains, expired=True)`, `hosts_from_domains_file(path)` | List the host names of domains, from the Certificate Transparency logs
+`hosts_from_list(*hosts)`, `hosts_from_file(path)` | Get the malicious URL's (`urls`) and the indicators of compromise (`iocs`) of IP addresses, host names or domains
+
+```python
+from pybots import AbuseCHBot
+
+with AbuseCHBot("my-auth-key") as bot:
+    for host, found in bot.hosts_from_list("example.com", "192.0.2.1").items():
+        print(host, len(found['urls']), "malicious URL's", [i['malware_printable'] for i in found['iocs']])
+```
+
+### `CensysBot`
+
+This bot uses the API of the [Censys Platform](https://docs.censys.com/reference/get-started). It requires a personal access token and, for a paid account, the identifier of the organization.
+
+**Method** | **Description**
+--- | ---
+`hosts_from_ip(*ips, limit=256)`, `hosts_from_ips_file(path)` | Get the open ports and the country of IP addresses or networks
+`hosts_from_certificate(*domains, expired=True)`, `hosts_from_domains_file(path)` | List the host names of domains, from their certificates (paid accounts only)
 
 ```python
 from pybots import CensysBot
 
-with CensysBot("my-api-id", "my-api-secret") as bot:
-    for name, certificates in bot.hosts_from_certificate("example.com", expired=False).items():
-        print(name, [c['Fingerprint'] for c in certificates])
+with CensysBot("my-token") as bot:
+    for ip, host in bot.hosts_from_ip("1.1.1.1", "192.0.2.0/28").items():
+        print(ip, host['Country'], host['Ports'])
 ```
+
+!!! warning "Credits"
+
+    Each address consumes credits, hence the limit on the size of the networks. The free accounts cannot use the search, on which `hosts_from_certificate` relies ; [`CertSpotterBot`](#certspotterbot) provides a similar feature for free.
+
+!!! note "Change since version 2.3.0"
+
+    Censys has retired the API v1, which used an identifier and a secret. These are now replaced by the token.
+
+### `CertSpotterBot`
+
+This bot searches the Certificate Transparency logs through [Cert Spotter](https://sslmate.com/certspotter/) for the certificates issued for your domains. The API key is optional ; without it, the requests are limited to 10 per minute and 100 per hour.
+
+**Method** | **Description**
+--- | ---
+`certificates_from_list(*domains, days=None)`, `certificates_from_file(path, days=None)` | List the unexpired certificates, possibly only those of the last days
+`names_from_list(*domains)`, `names_from_file(path)` | List the host names found in the unexpired certificates
+
+```python
+from pybots import CertSpotterBot
+
+with CertSpotterBot() as bot:
+    # certificates issued during the last week
+    for domain, certificates in bot.certificates_from_list("example.com", days=7).items():
+        for c in certificates:
+            print(domain, c['not_before'], c['issuer'], c['names'])
+    # subdomains
+    print(bot.names_from_list("example.com"))
+```
+
+### `GreyNoiseBot`
+
+This bot tells which addresses were seen scanning the Internet by [GreyNoise](https://www.greynoise.io), which is a sign of compromise when these are yours. The API key is optional.
+
+```python
+from pybots import GreyNoiseBot
+
+with GreyNoiseBot() as bot:
+    for ip, info in bot.scanners_from_list("192.0.2.1", "192.0.2.2").items():
+        print(ip, info['classification'], info['last_seen'])
+    print("Not checked:", bot.errors)
+```
+
+`scanners_from_file(path)` does the same from a file.
+
+!!! warning "Quota"
+
+    Only a few dozen searches per week are free. When the quota is reached, the bot stops and the remaining addresses are listed in `bot.errors`.
 
 ### `HaveIBeenPwnedBot`
 
@@ -77,6 +148,88 @@ with PwnedPasswordsBot() as bot:
         print(password, count)
 ```
 
+### `InternetDBBot`
+
+This bot gets the open ports and the known vulnerabilities of hosts from [InternetDB](https://internetdb.shodan.io), the free database of Shodan. It requires no API key and is free for non-commercial use. The data is updated weekly.
+
+```python
+from pybots import InternetDBBot
+
+with InternetDBBot() as bot:
+    for ip, host in bot.hosts_from_list("1.1.1.1", "192.0.2.0/28").items():
+        print(ip, host['ports'], host['hostnames'], host['vulns'])
+```
+
+`hosts_from_file(path)` does the same from a file.
+
+### `LeakIXBot`
+
+This bot gets the exposed services and the leaks of hosts and domains from [LeakIX](https://leakix.net). It requires a free API key.
+
+**Method** | **Description**
+--- | ---
+`hosts_from_list(*ips)`, `hosts_from_file(path)` | Get the `services` and `leaks` of IP addresses or networks
+`domains_from_list(*domains)`, `domains_from_file(path)` | Get the `services` and `leaks` of domains
+
+```python
+from pybots import LeakIXBot
+
+with LeakIXBot("my-api-key") as bot:
+    for domain, found in bot.domains_from_list("example.com").items():
+        print(domain, len(found['services']), "services,", len(found['leaks']), "leaks")
+```
+
+### `LookalikeBot`
+
+This bot finds the registered domains that look like yours, for instance those used for phishing. It relies on [`dnstwist`](https://github.com/elceef/dnstwist), which has to be installed with `pip install pybots[lookalike]`, and only makes DNS lookups.
+
+```python
+from pybots import LookalikeBot
+
+with LookalikeBot(threads=16) as bot:
+    for domain, lookalikes in bot.lookalikes_from_list("example.com", fuzzers=["omission", "homoglyph"]).items():
+        for d in lookalikes:
+            print(domain, "->", d['domain'], d.get('dns_a'), d.get('dns_mx'))
+```
+
+`lookalikes_from_file(path)` does the same from a file. By default, all the algorithms (*fuzzers*) are used, which can take several minutes per domain.
+
+### `NetlasBot`
+
+This bot gets the open ports, software and organization of hosts from [Netlas](https://netlas.io). The API key is optional, but the anonymous requests are more limited. The free accounts are limited to 50 requests per day, for non-commercial use.
+
+```python
+from pybots import NetlasBot
+
+with NetlasBot("my-api-key") as bot:
+    for host, info in bot.hosts_from_list("1.1.1.1", "example.com").items():
+        print(host, info['Organization'], info['Ports'], info['Software'])
+```
+
+`hosts_from_file(path)` does the same from a file.
+
+### `RansomwareLiveBot`
+
+This bot checks whether organizations, such as yours or your suppliers, are listed as victims by the ransomware groups, according to [Ransomware.live](https://www.ransomware.live). It requires no API key.
+
+**Method** | **Description**
+--- | ---
+`recent_victims(*names)` | Look for names or domains among the last 100 victims, with a single request
+`victims_from_list(*names)`, `victims_from_file(path)` | Search for names or domains among all the victims, which takes one minute per name because of the rate limit
+
+```python
+from pybots import RansomwareLiveBot
+
+with RansomwareLiveBot() as bot:
+    for name, victims in bot.recent_victims("ACME", "example.com").items():
+        for v in victims:
+            print(name, v['victim'], v['group'], v['attackdate'])
+```
+
+!!! warning "Personal use only"
+
+    The API used by this bot is not intended for corporate or business use.
+
 ### `ShodanBot`
 
 This bot summarizes the services of a list of IP addresses or networks.
@@ -110,6 +263,49 @@ with ShodanBot("my-api-key") as bot:
 ```
 
 Only the first page of results is requested for each IP address or network. A warning is logged if there are more.
+
+### `VulnBot`
+
+This bot sorts vulnerabilities by actual risk: first those known to be exploited, especially by ransomware groups (from the [CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)), then by probability of exploitation ([EPSS](https://www.first.org/epss/)), then by severity (CVSS score from the [NVD](https://nvd.nist.gov)). It requires no API key.
+
+**Method** | **Description**
+--- | ---
+`from_list(*cves, details=True)`, `from_file(path, details=True)` | Sort the given CVE's
+`from_packages(*packages, ecosystem="PyPI", details=False)` | Find the vulnerabilities of open source packages with [OSV](https://osv.dev) and sort them
+`from_requirements(path, details=False)` | Do the same for the pinned packages of a requirements file
+
+```python
+from pybots import VulnBot
+
+with VulnBot() as bot:
+    for v in bot.from_list("CVE-2014-0160", "CVE-2021-44228", "CVE-2020-1938"):
+        print(v['cve'], "exploited" if v['exploited'] else "", v['epss'], v['cvss'], v['severity'])
+```
+
+```
+CVE-2021-44228 exploited 0.99999 10.0 CRITICAL
+CVE-2014-0160 exploited 0.99999 7.5 HIGH
+CVE-2020-1938 exploited 0.99261 9.8 CRITICAL
+```
+
+Finding what to upgrade first in a project:
+
+```python
+from pybots import VulnBot
+
+with VulnBot() as bot:
+    for v in bot.from_packages("jinja2==2.4.1", "requests==2.19.0"):
+        for package, fixed in v['packages'].items():
+            print(v['id'], v['severity'], package, "fixed in", ", ".join(fixed) or "?")
+```
+
+Each vulnerability is a dictionary with `id`, `cve`, `exploited`, `ransomware`, `epss`, `cvss`, `severity`, `summary` and `action` (what the CISA requires).
+
+!!! note "Speed"
+
+    `details` gets the CVSS scores from the NVD, one request per vulnerability, limited to 5 per 30 seconds. With a free [API key](https://nvd.nist.gov/developers/request-an-api-key), `VulnBot("my-api-key")` is ten times faster. `details=False` skips this step.
+
+    When a service does not respond, the other ones are still used and `bot.errors` tells what is missing.
 
 ### Unavailable services
 

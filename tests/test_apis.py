@@ -4,8 +4,7 @@ import json
 import sys
 from operator import attrgetter
 from pybots import *
-from pybots.bots.security.censys import _getall
-from pybots.core.utils.api import API, APIError, NoResultError
+from pybots.core.utils.api import API, APIError
 from urllib.parse import parse_qs
 
 from .utils import *
@@ -161,31 +160,6 @@ class TestDefaultCredentials(BaseTestCase):
 
 
 class TestExposedDevices(BaseTestCase):
-    def test_censys(self):
-        def certificates(r):
-            q = json.loads(r['body'])
-            d = {'parsed.subject_dn': "C=US, O=Test, Inc., CN=%d.example.com" % q['page'], 'parsed.names': [], 'tags': [],
-                 'parsed.issuer_dn': "CN=CA", 'parsed.fingerprint_sha256': str(q['page'])}
-            return {'status': "ok", 'metadata': {'count': 2, 'pages': 2, 'page': q['page']}, 'results': [d]}
-        ip = {'status': "ok", 'metadata': {'count': 1, 'pages': 1}, 'results': [{'ip': "1.2.3.4", 'protocols': ["80/http"]}]}
-        with http_server({'POST /api/v1/search/certificates': certificates, 'POST /api/v1/search/ipv4': ip,
-                          'POST /api/v1/report/ipv4': lambda r: json.loads(r['body']), 'GET /api/v1/data/s/20150930T0056':
-                          {'id': 1}, 'GET /api/v1/view/ipv4/1.2.3.4': {'ip': 1}}) as (url, _), in_tmp_dir():
-            with CensysBot("ID", "SECRET", url=url, disable_time_throttling=True) as bot:
-                for _ in range(2):  # the second time, from the cache
-                    r = bot.hosts_from_certificate("example.com")
-                    self.assertEqual({k: len(v) for k, v in r.items()}, {'1.example.com': 1, '2.example.com': 1})
-                hosts = {'1.2.3.4': {'Ports': "80/http", 'Country': ""}}
-                self.assertEqual(bot.hosts_from_ip("1.2.3.4"), hosts)
-                with open("list", 'w') as f:
-                    f.write("1.2.3.4\n\n")
-                self.assertEqual(bot.hosts_from_ips_file("list"), hosts)
-                self.assertEqual(bot.report.ipv4("ip: x", "ip", 10), {'query': "ip: x", 'buckets': 10, 'field': "ip"})
-                self.assertEqual(bot.report.ipv4("ip: x"), {'query': "ip: x", 'buckets': 50})
-                self.assertEqual(bot.data.series.result("s", "20150930T0056"), {'id': 1})
-                self.assertEqual(bot.view.ipv4("1.2.3.4"), {'ip': 1})
-                self.assertRaises(ValueError, bot.data.series, "bad series")
-
     def test_shodan(self):
         host = {'ip_str': "1.2.3.4", 'transport': "tcp", 'port': 80, 'location': {'country_code': "BE"}, 'org': "O",
                 'isp': "I", 'timestamp': "T", 'hostnames': ["h"], 'asn': "AS1"}
@@ -504,9 +478,14 @@ class TestExposedDevicesEndpoints(BaseTestCase):
             ("account", (), "GET /api/v1/account"), ("data", (), "GET /api/v1/data"),
             ("data.series", ("my-series", ), "GET /api/v1/data/my-series"),
             ("report.certificates", ("a: b", ), "POST /api/v1/report/certificates"),
+            ("data.series.result", ("my-series", "20150930T0056"), "GET /api/v1/data/my-series/20150930T0056"),
+            ("report.ipv4", ("a: b", "ip", 10), "POST /api/v1/report/ipv4"),
             ("report.websites", ("a: b", ), "POST /api/v1/report/websites"),
+            ("search.certificates", ("a: b", 1, ["parsed"]), "POST /api/v1/search/certificates"),
+            ("search.ipv4", ("a: b", 2), "POST /api/v1/search/ipv4"),
             ("search.websites", ("a: b", ), "POST /api/v1/search/websites"),
             ("view.certificate", ("1", ), "GET /api/v1/view/certificates/1"),
+            ("view.ipv4", ("1.2.3.4", ), "GET /api/v1/view/ipv4/1.2.3.4"),
             ("view.website", ("example.com", ), "GET /api/v1/view/websites/example.com"),
         ]
         with http_server({request: {'request': request} for _, _, request in calls}) as (url, reqs):
@@ -519,34 +498,13 @@ class TestExposedDevicesEndpoints(BaseTestCase):
             for name, args in [
                 ("report.websites", ("a: b", None, 501)), ("report.websites", ("a: b", "Bad field")),
                 ("search.websites", ("a: b", 1, None, "bad")), ("search.websites", ("bad", )),
-                ("data.series.result", ("my-series", "bad")),
+                ("data.series.result", ("my-series", "bad")), ("data.series", ("bad series", )),
             ]:
                 with self.subTest("bad", name=name), self.assertRaises(ValueError):
                     attrgetter(name)(api)(*args)
             self.assertRaises(ValueError, api._view, "bad", "1")
             self.assertRaises(ValueError, api._CensysAPI__validate, domain="bad domain")
             self.assertEqual(len(reqs), n)
-
-    def test_censys_bot(self):
-        def certificates(r):
-            q = json.loads(r['body'])
-            if q['query'] == "none.com":
-                return {'status': "ok", 'metadata': {'count': 0, 'pages': 0}, 'results': []}
-            return {'status': "ok", 'metadata': {'count': 2, 'pages': 2, 'page': q['page']}, 'results': [
-                {'parsed.subject_dn': "CN=example.com", 'parsed.names': [], 'tags': ["expired"] if q['page'] == 1 else [],
-                 'parsed.issuer_dn': "CN=CA", 'parsed.fingerprint_sha256': str(q['page'])}]}
-        with http_server({'POST /api/v1/search/certificates': certificates}) as (url, _), in_tmp_dir():
-            bot = CensysBot("ID", "SECRET", url=url, disable_time_throttling=True)
-            with open("list", 'w') as f:
-                f.write("example.com\n\n")
-            certs = bot.hosts_from_domains_file("list")['example.com']
-            self.assertEqual([(c['Fingerprint'], c['Expired']) for c in certs], [("1", True), ("2", False)])
-            certs = bot.hosts_from_certificate("example.com", expired=False)['example.com']
-            self.assertEqual([c['Fingerprint'] for c in certs], ["2"])
-            self.assertRaises(NoResultError, bot.hosts_from_certificate, "none.com")
-            # the page can also be given as the second argument
-            r = _getall(bot.search.certificates)("example.com", 2, ["parsed"], True, True)
-            self.assertEqual(sorted(x['parsed.fingerprint_sha256'] for x in r['results']), ["1", "2"])
 
 
 class TestVirusTotalErrors(BaseTestCase):

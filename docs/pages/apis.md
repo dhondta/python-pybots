@@ -110,7 +110,46 @@ with DataRecoveryAPI() as api:
 
 ### `CensysAPI`
 
-This class implements the API v1 of [Censys](https://censys.io), which has been retired (`search`, `view` and `report`, each for `ipv4`, `websites` or `certificates`, as well as `account` and `data`). It needs to be ported to the Censys Platform API.
+This class implements the API v1 of [Censys](https://censys.io), which has been retired. Use `CensysPlatformAPI` instead.
+
+### `CensysPlatformAPI`
+
+This class implements the lookups and the search of the [Censys Platform](https://docs.censys.com/reference/get-started). It requires a personal access token and, for a paid account, the identifier of the organization. The requests consume credits.
+
+**Call** | **Description**
+--- | ---
+`host(ip)`, `hosts(*ips)` | Get one or multiple hosts, with their services
+`certificate(fingerprint)` | Get a certificate from its SHA-256 fingerprint
+`webproperty(hostname, port=443)` | Get what is served for a host name
+`search(query, page_token=None, page_size=100, fields=None)` | Search for any of these (not available with a free account)
+
+```python
+from pybots import CensysPlatformAPI
+
+with CensysPlatformAPI("my-token") as api:
+    for service in api.host("1.1.1.1")['services']:
+        print(service['port'], service['protocol'])
+```
+
+### `InternetDBAPI`
+
+This class implements the API of [InternetDB](https://internetdb.shodan.io), without API key. `host(ip)` returns the `ports`, `hostnames`, `cpes`, `tags` and `vulns` of a host, or an empty dictionary.
+
+### `LeakIXAPI`
+
+This class implements the API of [LeakIX](https://docs.leakix.net/docs/api/), with a free API key. `host(ip)` and `domain(name)` return the `services` and `leaks`. `subdomains(name)` lists the known subdomains.
+
+### `NetlasAPI`
+
+This class implements the lookups of [Netlas](https://docs.netlas.io/automation/api/), with an optional API key. `host(host)` returns a summary about an IP address or a domain. `search(query, start=0)` searches among the scanned services.
+
+```python
+from pybots import NetlasAPI
+
+with NetlasAPI("my-api-key") as api:
+    for response in api.search("host:example.com"):
+        print(response['uri'])
+```
 
 ### `ShodanAPI`
 
@@ -147,7 +186,7 @@ with ShodanAPI("my-api-key") as api:
 
 ### `ShodanExploitsAPI`
 
-This class implements the *Exploits* API of Shodan, which now redirects to [CVEDB](https://cvedb.shodan.io) and thus seems to be retired. Its calls are `exploits.search(query, *facets, page=1)` and `exploits.count(query, *facets)`.
+This class implements the *Exploits* API of Shodan, which now redirects to [CVEDB](https://cvedb.shodan.io) and thus seems to be retired: see [`CVEDBAPI`](#vulnerabilities). Its calls are `exploits.search(query, *facets, page=1)` and `exploits.count(query, *facets)`.
 
 ### `ShodanStreamAPI`
 
@@ -191,3 +230,50 @@ with VirusTotalAPI("my-api-key") as api:
 
 !!! warning "Confidentiality"
     The files sent with `file.scan` are shared with the partners of VirusTotal. Look for the hash first, as above, and do not send confidential files.
+
+## Threat intelligence
+
+**Class** | **Calls** | **Credentials**
+--- | --- | ---
+`CertSpotterAPI` | `issuances(domain, after=None, subdomains=True, max_pages=10)` | Optional API key
+`GreyNoiseAPI` | `community(ip)` | Optional API key
+`RansomwareLiveAPI` | `recent()`, `search(keyword)`, `country(code)`, `groups()` | None (personal use only)
+`ThreatFoxAPI` | `iocs(days=3)`, `search(term, exact=False)`, `hash(value)` | Free Auth-Key
+`URLhausAPI` | `lookup.host(host)`, `lookup.url(url)`, `lookup.payload(hash)`, `recent(limit=100)` | Free Auth-Key
+
+`issuances` accepts the identifier of the last known certificate, for only getting the new ones:
+
+```python
+from pybots import CertSpotterAPI
+
+with CertSpotterAPI() as api:
+    known = api.issuances("example.com")
+    new = api.issuances("example.com", after=known[-1]['id'] if known else None)
+    print(len(known), "certificates,", len(new), "new")
+```
+
+## Vulnerabilities
+
+None of these classes requires an API key.
+
+**Class** | **Service** | **Calls**
+--- | --- | ---
+`CVEDBAPI` | [CVEDB](https://cvedb.shodan.io), by Shodan: scores and known exploitation in a single request | `cve(id)`, `product(name, kev=False, limit=20)`
+`EPSSAPI` | [EPSS](https://www.first.org/epss/): probability of exploitation within the next 30 days | `scores(*cves)`
+`KEVAPI` | [Known exploited vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), by the CISA | `catalog()`, `entries(*cves)`, `search(query)`
+`NVDAPI` | [National Vulnerability Database](https://nvd.nist.gov): full details (a free API key raises the limit) | `cve(id)`, `search(keywords, limit=20, start=0)`
+`OSVAPI` | [OSV](https://osv.dev): vulnerabilities of open source packages | `package(name, version=None, ecosystem="PyPI")`, `vulnerability(id)`
+
+```python
+from pybots import EPSSAPI, KEVAPI
+
+with KEVAPI() as kev, EPSSAPI() as epss:
+    entries = kev.search("log4j")
+    scores = epss.scores(*[e['cveID'] for e in entries])
+    for e in entries:
+        print(e['cveID'], e['dateAdded'], scores.get(e['cveID'], {}).get('epss'))
+```
+
+!!! note
+
+    CVEDB sometimes does not answer, especially for a vulnerability that does not exist. An `APIError` is then raised after 30 seconds.
