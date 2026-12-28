@@ -176,13 +176,9 @@ class RingZer0Bot(HTTPBot):
         """
         Get the notification with the total of earned points or an alert.
         """
-        p = None
-        try:
-            p = self.soup.find('div', {"class" : "alert-success"}).text
-        except AttributeError:
-            p = self.soup.find('div', {"class" : "alert-danger"}).text
-        if p:
-            self.logger.info(p)
+        p = self.soup.find('div', {"class" : "alert-success"}) or self.soup.find('div', {"class" : "alert-danger"})
+        if p is not None:
+            self.logger.info(p.text)
         else:
             self.logger.debug("No feedback notification found !")
 

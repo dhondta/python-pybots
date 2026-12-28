@@ -9,6 +9,8 @@ with ShodanAPI("my-api-key") as api:
     print(api.shodan.host("1.1.1.1"))
 ```
 
+An `APIError` (from `pybots.core.utils.api`) is raised when a service returns an error, does not respond or, for the websites that are parsed, when the layout of the page has changed. A `ValueError` is raised when an argument is not valid ; in this case, nothing is sent.
+
 ## Data breaches
 
 ### `DeHashedAPI`
@@ -37,7 +39,7 @@ This class parses the list of breaches of *Nuclear Leaks* and allows to perform 
 
 ## Default credentials
 
-These classes parse websites that list default credentials. They provide the list of `vendors`, `credentials(vendor)` and `search(query)`. Without a vendor, `search` can request one page per vendor.
+These classes parse websites that list default credentials. They provide the list of `vendors`, `credentials(vendor)` and `search(query)`. `search` returns the matching entries with their `vendor`. For `CIRTnetAPI`, `PasswordsDatabaseAPI` and `RouterPasswordsAPI`, it requests one page per vendor, skipping those that fail, unless a vendor is given with `search(query, vendor=...)`.
 
 **Class** | **Website** | **Notes**
 --- | --- | ---
@@ -70,6 +72,8 @@ with ShodanStreamAPI("my-api-key") as api:
     for banner in api.ports(22, 80):
         print(banner['ip_str'])
 ```
+
+The autonomous systems can be given with or without their prefix, e.g. `api.asn("AS3303", 32475)`.
 
 ## Malware
 

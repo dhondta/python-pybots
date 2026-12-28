@@ -1,7 +1,9 @@
 # -*- coding: UTF-8 -*-
 import base64
+import inspect
 import os
 import subprocess
+import sys
 import time
 from pybots import *
 from pybots.bots.ctf import ringzero, zsis
@@ -113,6 +115,12 @@ class TestPostBin(BaseTestCase):
                 bot.bin("8-8")
             self.assertEqual({r['url'] for r in reqs if r['method'] == "DELETE"}, {"/api/bin/%d-%d" % (i, i) for i in (1, 2, 8)})
             self.assertIsNone(b.pop())
+            with PostBinBot() as bot:  # the bins are kept by default
+                bot.bin("8-8")
+                n = len(reqs)
+            self.assertEqual(len(reqs), n)
+        with http_server({}) as (url, _), patch.object(postbin, "URL", url + "/"):
+            self.assertIsNone(PostBinBot().create())
 
 
 @skipIf(which("git") is None, "git not installed")
@@ -174,7 +182,7 @@ class TestGitRecovery(BaseTestCase):
              patch("pybots.bots.utils.git.execute", side_effect=FileNotFoundError):
             bot = GitRecoveryBot(url)
             self.assertIsNone(bot.checkout())
-            self.assertIsNone(bot._GitRecoveryBot__recover_source("a" * 40, "file"))
+            self.assertIsNone(bot._GitRecoveryBot__fetch_commits("main"))
         self.assertEqual(reqs, [])
 
     def test_incomplete_repository(self):
@@ -189,10 +197,102 @@ class TestGitRecovery(BaseTestCase):
             bot.checkout()
             self.assertEqual(bot.commits, [sha1])
             self.assertFalse(os.path.exists(".git/index"))
-            bot._GitRecoveryBot__recover_source(None, "missing")
+            bot._GitRecoveryBot__recover_source("missing")
             self.assertFalse(os.path.exists("missing"))
             bot._GitRecoveryBot__fetch_commits("other")
         with in_tmp_dir():
             bot = GitRecoveryBot("http://127.0.0.1:1")
             bot._GitRecoveryBot__fetch_file("HEAD")  # server not available
             self.assertFalse(os.path.exists(".git/HEAD"))
+
+    def _repository(self, commits):
+        """ Create a repository from a list of lists of files and get the related routes for the HTTP server. """
+        def git(*args):
+            subprocess.run(["git", "-C", "src", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True,
+                           capture_output=True)
+        os.mkdir("src")
+        git("init", "-b", "main")
+        for i, files in enumerate(commits):
+            for name in files:
+                path = os.path.join("src", name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, 'w') as f:
+                    f.write("%s %d" % (name, i))
+            git("add", ".")
+            git("commit", "--allow-empty", "-m", str(i))
+        git("tag", "-a", "v1", "-m", "v1")
+        routes = {}
+        for d, _, files in os.walk("src/.git"):
+            for name in files:
+                path = os.path.join(d, name)
+                with open(path, 'rb') as f:
+                    routes["GET /" + os.path.relpath(path, "src")] = routes["HEAD /" + os.path.relpath(path, "src")] = f.read()
+        os.mkdir("dst")
+        os.chdir("dst")
+        return routes
+
+    def test_file_names(self):
+        names = ["\u00e9.txt", "a*.txt", "ab.txt", ":x", 'q".txt', "-f", "d/e/f/g.txt"]
+        with in_tmp_dir():
+            routes = self._repository([names])
+            with http_server(routes) as (url, reqs):
+                bot = GitRecoveryBot(url)
+                bot.checkout()
+                self.assertEqual(sorted(bot.files), sorted(names))
+                for name in names:
+                    with open(name) as f:
+                        self.assertEqual(f.read(), name + " 0")
+                paths = [r['path'] for r in reqs if "/objects/" in r['path']]
+                self.assertEqual(len(paths), len(set(paths)))  # nothing is downloaded twice
+                tag = routes["GET /.git/refs/tags/v1"].decode().strip()
+                self.assertEqual(bot._GitRecoveryBot__fetch_objects(tag), None)
+                self.assertEqual(len(bot._GitRecoveryBot__references(tag)), 1)
+                # when it is executed again, only the missing files are requested
+                n = len(reqs)
+                os.remove("ab.txt")
+                GitRecoveryBot(url).checkout()
+                self.assertTrue(os.path.exists("ab.txt"))
+                self.assertFalse(any("/objects/" in r['path'] for r in reqs[n:]))
+
+    def test_unrecoverable_file(self):
+        with in_tmp_dir():
+            routes = self._repository([["a", "b", "c"]])
+            blob = subprocess.run(["git", "-C", "../src", "rev-parse", "HEAD:b"], capture_output=True, text=True).stdout
+            for m in ("GET", "HEAD"):
+                del routes["%s /.git/objects/%s/%s" % (m, blob[:2], blob[2:].strip())]
+            with http_server(routes) as (url, _):
+                GitRecoveryBot(url).checkout()
+                self.assertEqual(sorted(os.listdir(".")), [".git", "a", "c"])
+
+    def test_long_history(self):
+        # more commits than the recursion limit
+        limit = sys.getrecursionlimit()
+        with in_tmp_dir():
+            routes = self._repository([["a"]] + [[]] * 60)
+            # without the logs, each commit is only known from the next one
+            routes = {k: v for k, v in routes.items() if "/logs/" not in k}
+            with http_server(routes) as (url, _):
+                bot = GitRecoveryBot(url)
+                bot._GitRecoveryBot__fetch_files("main")
+                depth = len(inspect.stack())
+                sys.setrecursionlimit(depth + 60)
+                try:
+                    bot._GitRecoveryBot__fetch_commits("main")
+                finally:
+                    sys.setrecursionlimit(limit)
+                bot.checkout()
+            n = subprocess.run(["git", "rev-list", "--count", "HEAD"], capture_output=True, text=True).stdout
+            self.assertEqual(n.strip(), "61")
+
+    def test_malicious_reference(self):
+        # the content of a reference is used in file paths ; it must not allow to write outside of the repository
+        evil = "../../../evil"
+        routes = {m + " " + p: r for m in ("GET", "HEAD") for p, r in [
+            ("/.git/refs/heads/main", evil), ("/.git/objects/..//../../evil", "x"), ("/.git/objects/../../../evil", "x"),
+            ("/.git/evil", "x"), ("/evil", "x"),
+        ]}
+        with in_tmp_dir() as tmp, http_server(routes) as (url, _):
+            os.makedirs("a/b")
+            os.chdir("a/b")
+            GitRecoveryBot(url).checkout()
+            self.assertEqual([os.path.join(d, f) for d, _, l in os.walk(tmp) for f in l if f == "evil"], [])

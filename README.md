@@ -16,6 +16,8 @@ This library aims to quickly write client bots for communicating with remote hos
 pip install pybots
 ```
 
+PyBots requires Python 3.10 or later. See the [documentation](https://python-pybots.readthedocs.io/en/latest/) for the details.
+
 ## :sunglasses: Usage
 
 Each bot class is implemented as a context manager and has a logger attached. It can thus be instantiated in a clear and straightforward way. Here is an example:
@@ -80,6 +82,21 @@ Shodan | JSON bot that checks for IP's
 Git | Web bot that can retrieve a Git repository
 PostBin | Web bot that can perform Bin operations
 
+### API Clients
+
+These classes have no dedicated bot but can be used the same way, as context managers.
+
+**Name** |  **Description**
+:----------:|---------------------------------------------------------------
+CIRT.net, DataRecovery, PasswordsDatabase, RouterPasswords | For searching for default credentials
+DeHashed | For searching for leaked accounts (API v2, requires an API key)
+Shodan (streaming) | For receiving the banners while they are collected
+VirusTotal | For scanning files and URL's and getting their reports (API v2, requires an API key)
+
+### Mixins
+
+Features can be added to the bots by inheriting from mixins: crawling a website, downloading a list of resources, sending an email or using a public proxy (see the [documentation](https://python-pybots.readthedocs.io/en/latest/core.html#mixins)).
+
 ## :mag: Examples
 
 ### Real-Life Projects
@@ -91,6 +108,16 @@ PostBin | Web bot that can perform Bin operations
 * [Hackvent 2017 (Day 06 & 10)](https://github.com/dhondta/python-pybots/blob/main/docs/pages/examples/hackvent-2017.md)
 * [RingZer0 / Coding (13 & 17)](https://github.com/dhondta/python-pybots/blob/main/docs/pages/examples/ringzer0.md)
 * [Root-Me / Programming](https://github.com/dhondta/python-pybots/blob/main/docs/pages/examples/rootme.md)
+
+## :white_check_mark: Tests
+
+```sh
+pip install -e .
+pip install pytest pytest-cov jmespath jsonpath yaql
+pytest --cov=pybots
+```
+
+The tests only use local servers and need neither an Internet connection nor API keys. See [Contributing](https://python-pybots.readthedocs.io/en/latest/contributing.html).
 
 
 <p align="center"><a href="#top"><img src="https://img.shields.io/badge/Back%20to%20top--lightgrey?style=social" alt="Back to top" height="20"/></a></p>

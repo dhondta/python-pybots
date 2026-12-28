@@ -25,6 +25,8 @@ urllib3.disable_warnings(InsecureRequestWarning)
 
 __all__ = ["WebBot"]
 
+CHUNK_SIZE = 64 * 1024  # for downloads
+
 
 class WebBot(Template):
     """
@@ -63,6 +65,8 @@ class WebBot(Template):
         """
         Pretty print method for debugging HTTP communication.
         """
+        if not self.logger.isEnabledFor(logging.DEBUG):  # do not format the body for nothing
+            return
         headers = '\n'.join("    {}: {}".format(k, v) for k, v in sorted(self._request.headers.items()))
         data = "\n\n    {}\n".format(self._request.body) if self._request.method == "POST" else "\n"
         self.logger.debug("Sent request:\n    {} {}\n{}"
@@ -72,6 +76,8 @@ class WebBot(Template):
         """
         Pretty print method for debugging HTTP communication.
         """
+        if not self.logger.isEnabledFor(logging.DEBUG):
+            return
         headers = '\n'.join("    {}: {}".format(k, v) for k, v in sorted(self.response.headers.items()))
         self.logger.debug("Received response:\n    {} {}\n{}\n"
                           .format(self.response.status_code, self.response.reason, headers))
@@ -146,11 +152,12 @@ class WebBot(Template):
         self.request(resource, stream=True)
         if self.response.status_code == 200:
             with open(filename, 'wb') as f:
-                for chunk in self.response:
+                for chunk in self.response.iter_content(CHUNK_SIZE):
                     f.write(chunk)
             self.logger.debug("> Download successful ; saved to '{}'".format(filename))
             success = True
         else:
+            self.response.close()  # the content was not read, hence the connection must be released
             self.logger.error("> Download failed")
         if success:
             return filename

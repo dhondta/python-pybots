@@ -4,6 +4,7 @@
 This mixin allows to add a list-based bulk-download functionality to a WebBot, available through a 'bulk_download()' method.
 
 """
+from itertools import count
 from os import makedirs
 from os.path import basename, dirname, exists, isdir, isfile, join, normpath, splitext
 from tinyscript.helpers.decorators import *
@@ -44,7 +45,6 @@ class BulkDownloadMixin(object):
         elif not isdir(dest):
             self.logger.error("{} is not a directory !".format(dest))
             return
-        undef_res_counter = 2
         for url in urls:
             # make the path relative and resolve its '..' so that the file cannot be written outside of the destination
             path = unquote(urlparse(url).path).replace("\\", "/")
@@ -55,9 +55,9 @@ class BulkDownloadMixin(object):
             if not exists(dirpath):
                 makedirs(dirpath)
             elif exists(filepath):
-                filename, ext = splitext(filename)
-                filename = "{}-{}{}".format(filename, undef_res_counter, ext)
-                filepath = join(dirpath, filename)
-                undef_res_counter += 1
+                # never overwrite a file, including those from a previous download
+                name, ext = splitext(filename)
+                filepath = next(p for p in (join(dirpath, "{}-{}{}".format(name, i, ext)) for i in count(2)) \
+                                if not exists(p))
             self.retrieve(url, filepath)
 

@@ -61,7 +61,10 @@ class CIRTnetAPI(SearchAPI):
         super(CIRTnetAPI, self)._request("/passwords/", "get")
         if self._soup is None or self._response.status_code != 200:
             raise APIError("bad response", getattr(self._response, "status_code", None))
-        return [a.text.strip() for a in self._soup.find_all('a', attrs={'class': "vendor-link"}) if a.text.strip()]
+        vendors = [a.text.strip() for a in self._soup.find_all('a', attrs={'class': "vendor-link"}) if a.text.strip()]
+        if len(vendors) == 0:
+            raise APIError("could not retrieve the list of vendors")
+        return vendors
     
     @apicall
     def credentials(self, vendor):

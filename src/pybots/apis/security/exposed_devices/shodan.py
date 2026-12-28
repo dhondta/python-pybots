@@ -739,9 +739,11 @@ class ShodanStreamAPI(BaseAPI):
         """
         Subscribe to the banners of the given autonomous systems.
 
-        :param asns: list of AS numbers
+        :param asns: list of AS numbers (with or without the prefix "AS")
         """
-        return self._stream("/shodan/asn/%s" % ",".join(map(str, asns)))
+        asns = ",".join(re.sub(r"^AS", "", str(asn), flags=re.I) for asn in asns)
+        self._validate(asn=asns)
+        return self._stream("/shodan/asn/%s" % asns)
 
     def banners(self):
         """

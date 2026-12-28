@@ -13,6 +13,7 @@ from tinyscript.helpers.attack import *
 from tinyscript.helpers.decorators import *
 from types import MethodType
 from urllib.request import getproxies
+from weakref import WeakKeyDictionary
 
 
 __all__ = ["Template"]
@@ -52,7 +53,7 @@ class Template(object):
         self.logger = None
         # keep track of bots
         c, t = self.__class__.__name__, Template
-        t.bots.setdefault(c, {})
+        t.bots.setdefault(c, WeakKeyDictionary())  # do not keep the bots alive once they are not used anymore
         t.counters.setdefault(c, 0)
         t.counters[c] += 1
         t.bots[c][self] = t.counters[c]

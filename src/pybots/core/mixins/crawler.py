@@ -5,6 +5,7 @@ This mixin allows to add a crawling functionality to a bot, available through a 
 
 """
 from bs4 import BeautifulSoup
+from collections import deque
 from tinyscript.helpers.decorators import *
 from urllib.parse import urldefrag, urljoin, urlparse
 from user_agent import generate_user_agent
@@ -41,9 +42,9 @@ class CrawlerMixin(object):
             headers['User-Agent'] = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
         self.crawled_urls = getattr(self, "crawled_urls", [])
         start = urldefrag(urljoin(self.url, url or self.url)).url
-        host, queue, seen, n = urlparse(start).netloc, [start], {start}, 0
+        host, queue, seen, n = urlparse(start).netloc, deque([start]), {start}, 0
         while len(queue) > 0 and (limit is None or n < limit):
-            url = queue.pop(0)
+            url = queue.popleft()
             n += 1
             if ragent:
                 headers['User-Agent'] = generate_user_agent()
@@ -53,7 +54,9 @@ class CrawlerMixin(object):
             self.crawled_urls.append(url)
             if "html" not in self.response.headers.get('Content-Type', "html"):
                 continue
-            for link in BeautifulSoup(self.response.text, 'html.parser').find_all('a', href=True):
+            # an HTTPBot already parsed the page
+            soup = getattr(self, "soup", None) or BeautifulSoup(self.response.content, 'html.parser')
+            for link in soup.find_all('a', href=True):
                 # NB: the links are relative to the final URL, in case of redirection
                 link = urldefrag(urljoin(self.response.url, link['href'])).url
                 parsed = urlparse(link)

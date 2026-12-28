@@ -1,8 +1,10 @@
 # -*- coding: UTF-8 -*-
 import builtins
+import gc
 import logging
 import os
 import sys
+import weakref
 from pybots.core import template
 from pybots.core.template import Template
 
@@ -112,3 +114,11 @@ class TestTemplate(BaseTestCase):
         with open(os.path.join(os.path.dirname(__info__.__file__), "VERSION.txt")) as f:
             self.assertEqual(__info__.__version__, f.read().strip())
         self.assertIn("2018", __info__.__copyright__)
+
+    def test_unused_bots_are_freed(self):
+        bot = Bot()
+        ref = weakref.ref(bot)
+        self.assertIn(bot, Template.bots['Bot'])
+        del bot
+        gc.collect()
+        self.assertIsNone(ref())

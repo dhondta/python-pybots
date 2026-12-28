@@ -62,6 +62,11 @@ class ShodanBot(ShodanAPI):
         """
         found = {}
         for ip in ips:
-            found.update(reformat(self.shodan.host.search("net:%s" % ip.strip()), found))
+            response = self.shodan.host.search("net:%s" % ip.strip())
+            n = len(response.get('matches', []))
+            if response.get('total', n) > n:
+                self._logger.warning("Only the first {} services out of {} are listed for {}"
+                                     .format(n, response['total'], ip.strip()))
+            found = reformat(response, found)
         return found
 

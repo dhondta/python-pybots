@@ -43,8 +43,6 @@ class GhostProjectAPI(API):
         Private generic validation function for API arguments.
         """
         for k, v in kwargs.items():
-            if v is None:
-                continue
             if k == "email":
                 email_address(v)
     
@@ -58,7 +56,8 @@ class GhostProjectAPI(API):
         super(GhostProjectAPI, self)._request("/x000x1337.php", "post", data={'param': query})
         if self._response.status_code != 200:
             raise APIError(self._response.reason)
-        lines = self._response.text.strip("\r\n\"\\n").split("\\n")
+        # the response is a quoted string whose lines are separated by an escaped "\n"
+        lines = [l for l in self._response.text.strip().strip('"').split("\\n") if l.strip()]
         try:
             t = float(lines[0].split("Time: ")[1].split("<")[0])
         except IndexError:

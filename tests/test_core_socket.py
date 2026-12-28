@@ -226,8 +226,8 @@ class TestSocketBots(BaseTestCase):
             bot = TCPBot("127.0.0.1", port, disp=True, prefix=True)
             with patch("sys.stdout", io.StringIO()) as out:
                 self.assertEqual(bot.write("a\nb"), "a\nb")
-            self.assertEqual(out.getvalue(), "[BOT] a\n       b\n")
-            self.assertEqual(bot.write("data", eol=1), "")  # bad end of line
+            self.assertEqual(out.getvalue(), "[BOT] a\n      b\n")
+            self.assertEqual(bot.write("data", eol="\ud800"), "")  # cannot be encoded
             self.assertIsNotNone(bot.socket)
             bot.socket.shutdown(socket.SHUT_WR)
             with patch("sys.stdout", io.StringIO()) as out:

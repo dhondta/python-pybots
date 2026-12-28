@@ -93,5 +93,11 @@ class JSONBot(WebBot):
         Parse the requested JSON.
         """
         self.json = None  # this ensures that the json attribute is set
-        self.json = simplejson.loads(self.response.text.strip())
+        # when the server does not tell the charset, use the one of JSON (requests could assume ISO-8859-1)
+        r = self.response
+        try:
+            text = r.text if "charset" in r.headers.get('Content-Type', "").lower() else r.content.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            text = r.text
+        self.json = simplejson.loads(text.strip())
 

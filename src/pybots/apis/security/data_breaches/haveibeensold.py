@@ -34,8 +34,6 @@ class HaveIBeenSoldAPI(API):
         Private generic validation function for API arguments.
         """
         for k, v in kwargs.items():
-            if v is None:
-                continue
             if k == "action":
                 if v not in ["add", "check", "del"]:
                     raise ValueError("bad action (should be add|check|del)")

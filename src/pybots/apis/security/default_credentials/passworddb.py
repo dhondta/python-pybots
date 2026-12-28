@@ -28,8 +28,6 @@ class PasswordsDatabaseAPI(SearchAPI):
         """
         PasswordsDatabaseAPI list get method for a defined vendor.
         """
-        if vendor in BAD_ENTRIES:
-            raise APIError("vendor '%s' is irrelevant" % vendor)
         v = vendor.lower().replace("&", "_amp;")
         for c in " ./-()":
             v = v.replace(c, "_")
@@ -78,14 +76,16 @@ class PasswordsDatabaseAPI(SearchAPI):
         super(PasswordsDatabaseAPI, self)._request("/", "get")
         if self._soup is None:
             raise APIError("bad URL")
-        t = self._soup.find('table')
-        while "Vendors" in t.text:
-            if len(t.find_all('table')) == 0:
+        # select the innermost table that holds the list
+        tables = [t for t in self._soup.find_all('table') if "Vendors" in t.text]
+        if len(tables) == 0:
+            raise APIError("could not retrieve the list of vendors")
+        t = tables[0]
+        while True:
+            st = next((x for x in t.find_all('table') if "Vendors" in x.text), None)
+            if st is None:
                 break
-            for st in t.find_all('table'):
-                if "Vendors" in st.text:
-                    t = st
-                    break
+            t = st
         return [a.text for a in t.find_all('a')]
     
     @apicall

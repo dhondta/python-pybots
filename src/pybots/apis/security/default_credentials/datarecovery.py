@@ -34,7 +34,9 @@ class DataRecoveryAPI(SearchAPI):
             raise APIError("bad URL")
         if self._response.status_code != 200:
             raise APIError("could not retrieve the list of DataRecovery")
-        table = self._soup.find('div', attrs={'class': "table-responsive"}).find('table')
+        table = self._soup.select_one("div.table-responsive table")
+        if table is None:
+            raise APIError("could not find the list of DataRecovery")
         self.headers = []
         self._json = {'data': []}  # fake the result of a JSON bot
         for tr in table.find('tbody').find_all('tr'):

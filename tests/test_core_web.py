@@ -99,3 +99,22 @@ class TestWebBots(BaseTestCase):
             bot.close()
             bot.close()  # closing twice has no effect
             self.assertIsNone(bot.cookie)
+
+    def test_json_charset(self):
+        for ctype, body, expected in [("text/html", "\u00e9", "\u00e9"), ("application/json", "\u00e9", "\u00e9"),
+                                      ("application/json; charset=latin-1", b"\xe9", "\u00e9"),
+                                      ("text/html", b"\xe9", "\u00e9")]:
+            body = b'{"a": "' + (body.encode() if isinstance(body, str) else body) + b'"}'
+            with self.subTest(ctype), http_server({'GET /': (200, body, {'Content-Type': ctype})}) as (url, _):
+                self.assertEqual(JSONBot(url).get("/").json, {'a': expected})
+
+    def test_request_logging(self):
+        with http_server({'POST /': "ok"}) as (url, _):
+            bot = HTTPBot(url)
+            with self.assertLogs(bot.logger, "DEBUG") as logs:
+                bot.post("/", {'secret': "1"})
+            self.assertIn("secret=1", "\n".join(logs.output))
+            with self.assertLogs(bot.logger, "INFO") as logs:
+                bot.logger.info("only")
+                bot.post("/", {'secret': "1"})
+            self.assertEqual(len(logs.output), 1)

@@ -1,9 +1,7 @@
 # -*- coding: UTF-8 -*-
 import hashlib
 import json
-import os
 import sys
-from collections import defaultdict
 from operator import attrgetter
 from pybots import *
 from pybots.bots.security.censys import _getall
@@ -71,15 +69,25 @@ class TestDataBreaches(BaseTestCase):
                     f.write(" pass \n\n")
                 self.assertEqual(bot.check_from_file("list"), [" pass "])
                 self.assertRaises(APIError, bot.count, "other")
+                with patch("hashlib.sha1") as sha1:  # same prefix but not in the results
+                    sha1.return_value.hexdigest.return_value = h[:5] + "F" * 35
+                    self.assertEqual(bot.count("x"), 0)
+                    self.assertEqual(bot.check_from_list("x"), [])
+                    with open("list", 'w') as f:
+                        f.write("x\n")
+                    self.assertEqual(bot.check_from_file("list"), [])
 
     def test_nuclearleaks(self):
         page = '<table id="breaches-table"><thead><tr><th>Database</th><th>Entries</th><th>Dump Date</th></tr></thead>' \
                '<tbody><tr><td>example.com</td><td>1,234</td><td>2016-01</td></tr></tbody></table>'
-        with http_server({'GET /': page}) as (url, _):
+        with http_server({'GET /': page}) as (url, _), in_tmp_dir():
             row = {'database': "example.com", 'entries': 1234, 'dump_date': "2016-01", 'year': 2016}
             with NuclearLeaksBot(url=url) as bot:
                 self.assertEqual(bot.breaches_from_list("a@example.com", "example.org"), {'example.com': [row],
                                                                                          'example.org': []})
+                with open("list", 'w') as f:
+                    f.write("a@example.com\n\nb@example.com\n")
+                self.assertEqual(bot.breaches_from_file("list"), {'example.com': [row]})
 
     def test_unavailable_services(self):
         self.assertRaises(NotImplementedError, GhostProjectAPI)
@@ -199,6 +207,10 @@ class TestExposedDevices(BaseTestCase):
                     f.write("1.2.3.4\n\n")
                 services = bot.hosts_from_file("list")['1.2.3.4']['Services']
                 self.assertEqual([s['Port'] for s in services], ["tcp/22", "tcp/80"])
+                self.assertEqual(len(bot.hosts_from_list("1.2.3.4", "1.2.3.4")), 1)
+                with self.assertLogs(bot._logger, "WARNING"), \
+                     patch.object(ShodanAPI, "_request", lambda s, *a, **k: setattr(s, "_json", {'matches': [host], 'total': 9})):
+                    bot.hosts_from_list("1.2.3.0/24")  # only the first page is retrieved
                 bot.info()
                 self.assertFalse(bot.public)
                 bot.shodan.host.search("port:80", "org", ("asn", 5), page=2)
@@ -225,6 +237,10 @@ class TestExposedDevices(BaseTestCase):
                         self.assertEqual(f(*args), ok)
                         self.assertGreater(len(reqs), n)
                 self.assertRaises(ValueError, bot.shodan.scan.internet, 80, "bad")
+                bot.shodan.alert.new("test", filters)
+                self.assertEqual(json.loads(reqs[-1]['body']), {'name': "test", 'filters': filters})
+                bot.shodan.host.search("port:22")
+                self.assertNotIn("facets", reqs[-1]['query'])
                 bot.shodan.scan.new("1.2.3.0/24", "1.1.1.1")
                 self.assertEqual(reqs[-1]['body'], b"ips=1.2.3.0%2F24%2C1.1.1.1")
                 self.assertEqual(bot.shodan.scans(), ok)
@@ -236,9 +252,11 @@ class TestExposedDevices(BaseTestCase):
         with http_server({'GET /api/count': {'total': 1}, 'GET /api/search': {'matches': []},
                           'GET /shodan/ports/80,443': '{"port": 80}\n\n{"port": 443}\n',
                           'GET /shodan/custom': lambda r: '{"q": "%s"}' % r['query'],
-                          'GET /shodan/banners': (401, {'error': "no access"})}) as (url, _):
+                          'GET /shodan/banners': (401, {'error': "no access"})}) as (url, reqs):
             a = ShodanExploitsAPI("KEY", url=url, disable_time_throttling=True)
             self.assertEqual(a.exploits.count("x", "type"), {'total': 1})
+            self.assertEqual(a.exploits.count("x"), {'total': 1})
+            self.assertNotIn("facets", reqs[-1]['query'])
             self.assertEqual(a.exploits.search("x"), {'matches': []})
             a = ShodanStreamAPI("KEY", url=url, disable_time_throttling=True)
             self.assertEqual([b['port'] for b in a.ports(80, 443)], [80, 443])
@@ -337,15 +355,21 @@ class TestDiscontinuedServices(BaseTestCase):
 class TestErrors(BaseTestCase):
     def test_default_credentials(self):
         classes = [CIRTnetAPI, DataRecoveryAPI, PasswordsDatabaseAPI, RouterPasswordsAPI, SaynamWebAPI]
+        paths = ["/", "/passwords/", "/vendor/vendor", "/rd/default-passwords", "/site/saynamweb/password"]
         for cls in classes:
             module = sys.modules[cls.__module__]
             for status in (200, 503):  # unexpected page, then server error
                 with self.subTest(cls.__name__, status=status), \
-                     http_server(defaultdict(lambda: (status, "<p>unexpected</p>"))) as (url, _):
+                     http_server({'GET ' + p: (status, "<p>unexpected</p>") for p in paths}) as (url, reqs):
                     with self.assertRaises(APIError):
                         cls(url=url).credentials("vendor")
+                    self.assertIn(reqs[-1]['path'], paths)
+                    with self.assertRaises(APIError):
+                        cls(url=url).vendors
             with self.subTest(cls.__name__, status="unreachable"), self.assertRaises(APIError):
                 cls(url="http://127.0.0.1:1").vendors
+            with self.subTest(cls.__name__, status="unreachable"), self.assertRaises(APIError):
+                cls(url="http://127.0.0.1:1").credentials("vendor")
             with self.subTest(cls.__name__, status="irrelevant"), patch.object(module, "BAD_ENTRIES", ["vendor"]), \
                  patch.object(cls, "_request"), self.assertRaisesRegex(APIError, "irrelevant"):
                 cls(url="http://127.0.0.1:1").credentials("vendor")
@@ -362,6 +386,9 @@ class TestErrors(BaseTestCase):
                 a = cls(url="http://127.0.0.1:1")
                 self.assertEqual(a.search("admin"), [{'user': "admin", 'vendor': "good"}])
                 self.assertRaises(APIError, a.search, "admin", vendor="bad")
+        with http_server({'GET /': '<script type="application/json">[{"n": "A", "u": "/a"}]</script>', 'GET /a': "x"}) as \
+             (url, _):
+            self.assertRaises(APIError, RouterPasswordsAPI(url=url).credentials, "A")
 
     def test_passwordsdatabase_page(self):
         entry = '<tr><td><h2>%d- A default password</h2></td></tr><tr><td><p><span>Product: </span>P</p><p><span>Method: ' \
@@ -396,9 +423,9 @@ class TestErrors(BaseTestCase):
             self.assertGreater(len(reqs), 1)
             self.assertRaises(ValueError, a.breachedaccount, "a@example.com", truncate_response="bad")
             self.assertRaises(APIError, PwnedPasswordsAPI(url=url).count, "x")
-            self.assertRaises(APIError, NuclearLeaksAPI(url=url).search, "example.com")
-            with open(os.devnull) as f:
-                self.assertEqual(NuclearLeaksBot(url=url).breaches_from_file(f.name), {})
+        for response in [(200, "<p>unexpected</p>"), (503, "")]:
+            with http_server({'GET /': response}) as (url, _):
+                self.assertRaises(APIError, NuclearLeaksAPI, url=url)
 
 
 class TestExposedDevicesEndpoints(BaseTestCase):
@@ -459,7 +486,7 @@ class TestExposedDevicesEndpoints(BaseTestCase):
             self.assertEqual(len(reqs), n)  # nothing is sent if an argument is not valid
 
     def test_shodan_others(self):
-        with http_server({'GET /api-info': {'plan': "unknown"}, 'GET /api/search': {'matches': []}, 'GET /shodan/asn/AS1':
+        with http_server({'GET /api-info': {'plan': "unknown"}, 'GET /api/search': {'matches': []}, 'GET /shodan/asn/1,2':
                           '{"port": 1}'}) as (url, reqs):
             api = ShodanAPI("KEY", url=url)
             self.assertEqual(api.info(), {'plan': "unknown"})
@@ -467,7 +494,7 @@ class TestExposedDevicesEndpoints(BaseTestCase):
             ShodanExploitsAPI("KEY", url=url, disable_time_throttling=True).exploits.search("x", "type")
             self.assertIn("facets=type", reqs[-1]['query'])
             api = ShodanStreamAPI("KEY", url=url, disable_time_throttling=True)
-            self.assertEqual(list(api.asn("AS1")), [{'port': 1}])
+            self.assertEqual(list(api.asn("AS1", 2)), [{'port': 1}])
             self.assertRaises(ValueError, api.asn, "bad")
         with self.assertRaisesRegex(APIError, "No response"):
             next(ShodanStreamAPI("KEY", url="http://127.0.0.1:1", disable_time_throttling=True).banners())

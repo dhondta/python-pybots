@@ -41,6 +41,8 @@ with ShodanBot(api_key) as bot:
     hosts = bot.hosts_from_list("1.1.1.1", "192.0.2.0/24")
 ```
 
+Only the first page of results is requested for each IP address or network. A warning is logged if there are more.
+
 ### Unavailable services
 
 `GhostProjectBot`, `HaveIBeenSoldBot` and `NuclearLeaksBot` are kept but the related services are not available anymore (see [the API's](apis.md#data-breaches)).
@@ -55,6 +57,11 @@ This bot recovers a repository from a website that exposes its `.git` folder. It
 with GitRecoveryBot("http://www.example.com/") as bot:
     bot.checkout("main")
 ```
+
+It downloads the history (commits and their root tree) and all the files of the last revision of the branch. If some objects are missing on the remote host, the other files are still recovered. The bot can be executed again in the same directory: only what is missing is then requested.
+
+!!! note "Packed repositories"
+    Only loose objects are supported, not those that Git has grouped into packs (`.git/objects/pack`).
 
 !!! warning "Untrusted repositories"
     The configuration of a repository can make Git execute commands. The one of the remote host is thus saved to `.git/config.remote` and is not used. Review it, as well as the hooks, before using them.

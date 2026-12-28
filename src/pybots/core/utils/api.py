@@ -48,6 +48,7 @@ def _freeze(something):
     
     :param something: any object
     """
+    name = type(something).__name__
     if isinstance(something, dict):
         something = tuple(sorted(((_freeze(k), _freeze(v)) for k, v in something.items()), key=repr))
     elif isinstance(something, (list, tuple)):
@@ -58,7 +59,7 @@ def _freeze(something):
         hash(something)
     except TypeError:
         something = repr(something)
-    return type(something).__name__, something
+    return name, something
 
 
 def _result(f, self, *args, **kwargs):
@@ -112,14 +113,11 @@ def cache(timeout=300, retries=1):
                     entries, tmp = {} if s._kind == "json" else [], []
                     for item in args:
                         entry = None if force else s._from_cache(f, (item, ), kwargs)
-                        if entry is None or \
-                           isinstance(entry, dict) and len(entry) == 1 and list(entry.values())[0] is None:
+                        if entry is None:
                             tmp.append(item)
-                        elif isinstance(entry, dict):
-                            entries.update(entry)
                         elif isinstance(entries, dict):
                             entries[item] = entry
-                        elif isinstance(entries, list):
+                        else:
                             entries.append(entry)
                     n = retries
                     while len(tmp) > 0 and n > 0:
@@ -310,14 +308,10 @@ class API(metaclass=MetaAPI):
             c.setdefault(id_f, {})
             entry = c[id_f].get(id_a)
             if entry is not None and entry[0] > datetime.now():
-                r = entry[1]
+                # NB: a result holding an error is only cached if this error is to be ignored (see _result)
                 self._logger.debug("Got result of '%s' from cache" % f.__name__)
-                if isinstance(r, dict):
-                    err = r.get('error')
-                    if err is not None:
-                        raise APIError(err)
                 unwrap(f)._api_cache_hit = True
-                return r
+                return entry[1]
     
     def _request(self, *args, **kwargs):
         """ Binding to bot's request method. """
@@ -333,7 +327,12 @@ class API(metaclass=MetaAPI):
             c = self._api_cache
             c.setdefault(id_f, {})
             entry = _result(f, self, *args, **kwargs) if entry is None else entry
-            c[id_f][id_a] = (datetime.now() + timedelta(seconds=timeout), entry)
+            now, entries = datetime.now(), c[id_f]
+            # the entries of a function have the same lifetime, hence the first ones are the first to expire
+            while len(entries) > 0 and next(iter(entries.values()))[0] <= now:
+                del entries[next(iter(entries))]
+            entries.pop(id_a, None)  # move the entry to the end if it already exists
+            entries[id_a] = (now + timedelta(seconds=timeout), entry)
             self._logger.debug("Cached result of '%s'" % f.__name__)
             return entry
     

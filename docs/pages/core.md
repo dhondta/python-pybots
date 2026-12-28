@@ -21,7 +21,7 @@ When a SocketBot is instantiated, it only registers the input arguments as attri
 
 For communicating, the bot has six methods:
 
-- `write`: for writing to the socket (using, by default, "\n" as the EOL character)
+- `write`: for writing to the socket (using, by default, "\n" as the EOL character) ; it returns the sent data, or an empty string if this failed
 - `send`: alias for `write`
 - `read`: for reading on the socket a given length of bytes
 - `read_until`: for reading blocks until a given pattern is reached
@@ -135,7 +135,7 @@ These classes add features to a bot. They must come before the bot in the list o
 
 **Name** | **Applicable to** | **Description**
 --- | --- | ---
-`BulkDownloadMixin` | `WebBot` | `bulk_download(*urls, from_file=..., dest=...)` downloads a list of resources to a folder
+`BulkDownloadMixin` | `WebBot` | `bulk_download(*urls, from_file=..., dest=...)` downloads a list of resources to a folder, without overwriting the existing files (e.g. `a.txt`, then `a-2.txt`)
 `CrawlerMixin` | `WebBot` | `crawl(url, max_pages=...)` requests the pages of a website by following its links (on the same host)
 `PublicHTTPProxyMixin` | `WebBot` | `set_public_proxy(proxy, country=...)` uses a given or a public HTTP proxy
 `PublicSocksProxyMixin` | `SocketBot` | `set_public_proxy(country=...)` uses a public Socks proxy
@@ -185,6 +185,17 @@ class MyAPI(API):
 with MyAPI("my-api-key") as api:
     print(api.host.info("1.2.3.4"))
 ```
+
+An `APIError` is raised when the result holds an `error` key, when the server does not respond or when it does not return JSON. The errors that are not to be considered as such can be listed in the `no_error` class attribute ; the result is then returned (and cached) as is.
+
+```python
+class MyAPI(API):
+    url = "https://api.example.com"
+    no_error = ["No results found"]
+```
+
+!!! note "Grouped requests"
+    When a method decorated with `cache` only takes a variable number of items (e.g. `def resolve(self, *hostnames)`), each item is cached separately and only the missing ones are requested. The result is a dictionary by item for a JSON API or a list for an HTTP one.
 
 !!! note "Reserved names"
     The first part of the name of an API call must not be the one of another attribute of the class. For instance, with a call named `url_report`, `url` cannot be a class attribute ; give it to the constructor instead.

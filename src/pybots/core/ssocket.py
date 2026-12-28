@@ -349,6 +349,7 @@ class SocketBot(Template):
         except socket.error as e:
             self.logger.exception(e)
             self.close()
+            return ""
         except AttributeError:  # occurs when self.socket is closed
             return ""
         except Exception as e:       # for any other exception, display it

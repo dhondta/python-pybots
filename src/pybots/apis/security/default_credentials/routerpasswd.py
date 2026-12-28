@@ -31,8 +31,6 @@ class RouterPasswordsAPI(SearchAPI):
         """
         RouterPasswordsAPI list get method for a defined vendor.
         """
-        if vendor in BAD_ENTRIES:
-            raise APIError("vendor '%s' is irrelevant" % vendor)
         paths = {name.lower(): path for name, path in self._vendors().items()}
         if vendor.lower() not in paths:
             raise APIError("vendor '%s' does not exist" % vendor)

@@ -21,11 +21,13 @@ Dependencies are monitored by Dependabot and audited with [pip-audit](https://gi
 $ git clone https://github.com/dhondta/python-pybots
 $ cd python-pybots
 $ pip install -e .
-$ pip install pytest pytest-cov
+$ pip install pytest pytest-cov jmespath jsonpath yaql
 $ pytest --cov=pybots
 ```
 
-The tests only use local servers ; they do not request anything from the Internet.
+The tests only use local servers ; they do not request anything from the Internet. Those of the optional search backends (`jmespath`, `jsonpath` and `yaql`) are skipped if the packages are missing.
+
+The tests are in `tests/`, whose `utils.py` provides local HTTP and TCP servers. They cover all the lines of the package ; please keep it so when adding code. `pytest --cov=pybots --cov-branch --cov-report=term-missing` shows what is not covered yet.
 
 pytest and coverage are configured in `pyproject.toml`. CI (`.github/workflows/python-package.yml`) runs the tests on Python 3.10 to 3.13 and publishes the coverage badge to the `coverage-badge` branch.
 

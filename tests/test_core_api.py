@@ -242,3 +242,20 @@ class TestAPI(BaseTestCase):
                 a = Search(None, search_backend=backend)
                 a._json = {'data': [{'a': "x", 'b': 1}, {'a': "y", 'b': 2}]}
                 self.assertEqual(list(a._search(query)), expected)
+
+    def test_expired_entries_are_dropped(self):
+        a = BaseTestAPI("A")
+        with patch.object(api, "datetime") as dt:
+            dt.now.return_value = now = datetime.now()
+            for i in range(10):
+                a.item(i)
+            dt.now.return_value = now + timedelta(seconds=200)
+            a.item(0, force=True)  # renewed
+            entries, = a._api_cache.values()
+            self.assertEqual(len(entries), 10)
+            dt.now.return_value = now + timedelta(seconds=301)
+            a.item("new")
+            self.assertEqual(len(entries), 2)
+            n = len(a.calls)
+            a.item(0)
+            self.assertEqual(len(a.calls), n)

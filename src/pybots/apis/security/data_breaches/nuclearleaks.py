@@ -34,6 +34,8 @@ class NuclearLeaksAPI(SearchAPI):
         if self._response is None or self._response.status_code != 200:
             raise APIError("could not retrieve the list of Nuclear Leaks")
         table = self._soup.find('table', id="breaches-table")
+        if table is None:
+            raise APIError("could not find the list of Nuclear Leaks")
         self.headers = [th.text.lower().replace(" ", "_") for th in table.find('thead').find_all('th')]
         self._json = {'data': []}  # fake the result of a JSON bot
         for tr in table.find('tbody').find_all('tr'):

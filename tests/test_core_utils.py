@@ -1,5 +1,6 @@
 # -*- coding: UTF-8 -*-
 import os
+import runpy
 import requests
 import pybots.core.utils as utils
 from pybots import *
@@ -89,6 +90,9 @@ class TestMixins(BaseTestCase):
             self.assertEqual(files, ["../list"] + ["sub/" + x for x in ["b.txt", "d/a-2.txt", "d/a.txt", "evil2",
                                                                       "undefined"]])
             bot.bulk_download("/b.txt", dest="list")
+            for _ in range(3):
+                bot.bulk_download("/b.txt", dest="again")
+            self.assertEqual(sorted(os.listdir("again")), ["b-2.txt", "b-3.txt", "b.txt"])
 
     def test_mailer(self):
         class Bot(SendMailMixin, HTTPBot):
@@ -173,5 +177,7 @@ class TestCloudflare(BaseTestCase):
         self.assertTrue(driver.quit.called)  # the browser must not be left open
         with self.assertRaisesRegex(ValueError, "not supported"):
             cloudflare.get_clearance("http://target.invalid", "bad")
+        with patch.dict("sys.modules", selenium=Mock()):
+            self.assertTrue(runpy.run_path(cloudflare.__file__)['enabled'])
         with patch.object(cloudflare, "enabled", False):
             self.assertRaises(ImportError, cloudflare.get_clearance, "http://target.invalid")
