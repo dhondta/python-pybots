@@ -9,16 +9,6 @@ from pybots.core.ssocket import ProxyError, SocketBot
 from .utils import *
 
 
-def recv_until(conn, end):
-    data = b""
-    while end not in data:
-        chunk = conn.recv(1024)
-        if chunk == b"":
-            break
-        data += chunk
-    return data
-
-
 def echo(conn):
     conn.sendall(b"Welcome\n")
     while True:
@@ -225,7 +215,7 @@ class TestSocketBots(BaseTestCase):
         with tcp_server(echo) as port:
             bot = TCPBot("127.0.0.1", port, disp=True, prefix=True)
             with patch("sys.stdout", io.StringIO()) as out:
-                self.assertEqual(bot.write("a\nb"), "a\nb")
+                self.assertEqual(bot.send("a\nb"), "a\nb")
             self.assertEqual(out.getvalue(), "[BOT] a\n      b\n")
             self.assertEqual(bot.write("data", eol="\ud800"), "")  # cannot be encoded
             self.assertIsNotNone(bot.socket)

@@ -4,16 +4,20 @@
 """
 import json
 import os
+import shutil
 import socket
+import ssl
+import subprocess
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import SkipTest, TestCase
 from unittest.mock import patch
 
 
-__all__ = ["http_server", "in_tmp_dir", "patch", "tcp_server", "BaseTestCase"]
+__all__ = ["certificate", "http_server", "in_tmp_dir", "patch", "recv_until", "smtp_handler", "socks_server", "tcp_server",
+           "BaseTestCase"]
 
 
 class BaseTestCase(TestCase):
@@ -71,6 +75,112 @@ def http_server(routes):
         server.server_close()
 
 
+def certificate(folder):
+    """
+    Create a self-signed certificate for 127.0.0.1.
+
+    :param folder: destination folder
+    :return:       path to the certificate, TLS context for a server
+    """
+    if shutil.which("openssl") is None:
+        raise SkipTest("openssl is not installed")
+    cert, key = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1",
+                    "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], check=True,
+                   capture_output=True)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(cert, key)
+    return cert, context
+
+
+def recv_until(conn, end):
+    """ Read from a socket up to the given bytes, leaving what follows (messages can arrive together) for the next read. """
+    data = b""
+    while not data.endswith(end):
+        chunk = conn.recv(1)
+        if chunk == b"":
+            break
+        data += chunk
+    return data
+
+
+def smtp_handler(log, context=None, implicit=False, extensions=b""):
+    """
+    Get the handler of an SMTP server that only accepts the credentials me@example.com / pw.
+
+    :param log:        list to which the commands and the messages are added
+    :param context:    TLS context for STARTTLS or implicit TLS
+    :param implicit:   use TLS from the start
+    :param extensions: additional lines for the answer to EHLO
+    """
+    def handler(conn):
+        def talk(conn):
+            f = conn.makefile('rb')
+            send = lambda l: conn.sendall(l + b"\r\n")
+            while True:
+                line = f.readline().strip()
+                log.append(line)
+                verb = line[:4].upper()
+                if verb == b"EHLO":
+                    send(b"250-test\r\n" + extensions + b"250 HELP")
+                elif verb == b"STAR":
+                    send(b"220 go")
+                    with context.wrap_socket(conn, server_side=True) as tls:
+                        return talk(tls)
+                elif verb == b"AUTH":
+                    send(b"235 ok" if line.endswith(b"AG1lQGV4YW1wbGUuY29tAHB3") else b"535 bad credentials")
+                elif verb == b"RCPT" and b"refused" in line:
+                    send(b"550 unknown")
+                elif verb == b"DATA":
+                    send(b"354 go")
+                    data = b""
+                    while not data.endswith(b"\r\n.\r\n"):
+                        data += f.readline()
+                    log.append(data)
+                    send(b"250 ok")
+                elif verb in [b"QUIT", b""]:
+                    send(b"221 bye")
+                    return
+                else:
+                    send(b"250 ok")
+        if implicit:
+            with context.wrap_socket(conn, server_side=True) as tls:
+                tls.sendall(b"220 test\r\n")
+                talk(tls)
+        else:
+            conn.sendall(b"220 test\r\n")
+            talk(conn)
+    return handler
+
+
+def socks_server(log):
+    """ Get the handler of a SOCKS5 proxy that connects to 127.0.0.1, whatever the requested host. """
+    def handler(conn):
+        conn.recv(1024)
+        conn.sendall(b"\x05\x00")
+        request = conn.recv(1024)
+        host, port = request[5:5+request[4]].decode(), int.from_bytes(request[-2:], "big")
+        log.append((host, port))
+        with socket.create_connection(("127.0.0.1", port)) as remote:
+            conn.sendall(b"\x05\x00\x00\x01" + b"\x00" * 6)
+
+            def copy(src, dst):
+                try:
+                    while True:
+                        data = src.recv(4096)
+                        if data == b"":
+                            break
+                        dst.sendall(data)
+                    dst.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+            t = threading.Thread(target=copy, args=(remote, conn), daemon=True)
+            t.start()
+            copy(conn, remote)
+            t.join(5)
+    return handler
+
+
 @contextmanager
 def tcp_server(handler):
     """
@@ -86,7 +196,11 @@ def tcp_server(handler):
             conn.settimeout(5)
             try:
                 handler(conn)
-            except OSError:
+                # closing a socket with unread data resets the connection, which can discard what was just sent
+                conn.setblocking(False)
+                while conn.recv(1024) != b"":
+                    pass
+            except OSError:  # including when there is nothing left to be read
                 pass
 
     def serve():

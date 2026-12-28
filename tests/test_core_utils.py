@@ -1,8 +1,10 @@
 # -*- coding: UTF-8 -*-
 import os
 import runpy
+import socket
 import requests
 import pybots.core.utils as utils
+from email import message_from_bytes, policy
 from pybots import *
 from pybots.core.utils import cloudflare, ip, proxy
 from unittest.mock import Mock
@@ -97,12 +99,32 @@ class TestMixins(BaseTestCase):
     def test_mailer(self):
         class Bot(SendMailMixin, HTTPBot):
             pass
-        options = {'from': "a@example.com", 'to': "b@example.com", 'mailserver': ("mail.example.com", 25)}
-        with patch("pybots.core.mixins.mailer.send_mail") as m:
-            Bot("http://127.0.0.1").send_mail("<p>Hi</p>", "file", subject="Test", **options)
-        self.assertEqual(m.call_args[0], ("a@example.com", "b@example.com", "Test", "<p>Hi</p>", "file"))
-        self.assertEqual(m.call_args[1], {'server': ("mail.example.com", 25), 'security': "unencrypted", 'auth': None,
-                                          'content_type': "html"})
+        log = []
+        options = {'from': "a@example.com", 'to': "b@example.com"}
+        with tcp_server(smtp_handler(log, extensions=b"250-AUTH PLAIN\r\n")) as port, in_tmp_dir():
+            with open("file.txt", 'w') as f:
+                f.write("content")
+            bot, server = Bot("http://127.0.0.1"), ("127.0.0.1", port)
+            self.assertEqual(bot.send_mail("<p>Hi</p>", "file.txt", mailserver=server, **options), ["b@example.com"])
+            msg = message_from_bytes(next(l for l in log if l.startswith(b"From: ")), policy=policy.default)
+            self.assertEqual((msg['From'], msg['To'], msg['Subject']), ("a@example.com", "b@example.com", "Bot"))
+            self.assertEqual((msg.get_body().get_content_type(), msg.get_body().get_content().strip()), ("text/html", "<p>Hi</p>"))
+            self.assertEqual([a.get_filename() for a in msg.iter_attachments()], ["file.txt"])
+            options['from'] = "me@example.com"
+            self.assertEqual(bot.send_mail("", mailserver=server, auth="pw", security="unencrypted", **options),
+                             ["b@example.com"])
+            # a failure does not stop the bot
+            self.assertIsNone(bot.send_mail("", mailserver=server, auth="bad", **options))
+            self.assertIsNone(bot.send_mail("", "missing", mailserver=server, **options))
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            closed = s.getsockname()
+        for bad in [{}, options, dict(options, mailserver=closed), {'from': "a@example.com", 'mailserver': "localhost"}]:
+            self.assertIsNone(Bot("http://127.0.0.1").send_mail("", **bad))
+        with patch("pybots.core.mixins.mailer.SMTPBot") as m:
+            Bot("http://127.0.0.1").send_mail("", auth="pw", **{'from': "a@gmail.com", 'to': "b@example.com"})
+            self.assertEqual(m.call_args[0], ("smtp.gmail.com", 587, "starttls", ("a@gmail.com", "pw")))
+            Bot("http://127.0.0.1").send_mail("", mailserver="localhost", **options)
+            self.assertEqual(m.call_args[0], ("localhost", None, None, None))
 
     def test_public_proxies(self):
         class Bot(PublicHTTPProxyMixin, HTTPBot):

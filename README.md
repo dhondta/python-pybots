@@ -10,32 +10,120 @@
 [![Coverage Status](https://raw.githubusercontent.com/dhondta/python-pybots/coverage-badge/docs/coverage.svg)](#)
 [![License](https://img.shields.io/pypi/l/pybots.svg)](https://pypi.python.org/pypi/pybots/)
 
-This library aims to quickly write client bots for communicating with remote hosts in a standardized way using context managers. It implements a few bots for some common protocols (HTTP, JSON, IRC, ...) and for communicating with specific applications (Shodan, Censys, HaveIBeenPwned?, RootMe, RingZer0, ...).
+Scrape a website, solve a CTF challenge, query an API, drive a program or send an email: PyBots gives you a ready-made client for each of them, always used the same way. You write the logic, the bot handles the connection.
 
 ```sh
 pip install pybots
 ```
 
+<p align="center"><img src="https://github.com/dhondta/python-pybots/raw/main/docs/pages/img/demo.svg" alt="A short bot answering the questions of a TCP server" width="800"></p>
+
+* **One interface**: every bot is a context manager that connects, logs and closes properly, even when an error occurs.
+* **Many protocols**: HTTP, JSON, TCP, UDP, IRC, Telnet, FTP, SMTP and even local programs.
+* **Ready for real networks**: system proxy settings, TLS, timeouts and cookies are handled for you.
+* **Security services included**: Shodan, Have I Been Pwned?, VirusTotal, DeHashed, ...
+* **Easy to extend**: subclass a bot or add a mixin, e.g. for crawling a website.
+
 PyBots requires Python 3.10 or later. See the [documentation](https://python-pybots.readthedocs.io/en/latest/) for the details.
 
 ## :sunglasses: Usage
 
-Each bot class is implemented as a context manager and has a logger attached. It can thus be instantiated in a clear and straightforward way. Here is an example:
+### Extract data from a Web page
 
 ```py
-from pybots import TCPBot
+from pybots import HTTPBot
 
-with TCPBot("remote_host", 1234) as bot:
-    data = bot.send_receive("Hello!")
-    # do something with data
+with HTTPBot("https://books.toscrape.com") as bot:
+    bot.get("/catalogue/category/books/travel_2/index.html")
+    for book in bot.soup.select(".product_pod")[:3]:
+        print(book.select_one(".price_color").text, book.h3.a['title'])
 ```
 
-Note that, if a bot is used behind a proxy, it will use system's proxy settings. This can be bypassed by using `no_proxy=True` while instantiating the bot.
+```
+£45.17 It's Only the Himalayas
+£49.43 Full Moon over Noah’s Ark: An Odyssey to Mount Ararat and Beyond
+£48.87 See America: A Celebration of Our National Parks & Treasured Sites
+```
+
+### Query a JSON API
 
 ```py
-with TCPBot("LAN_host", 1234, no_proxy=True) as bot:
-    # ...
+from pybots import JSONBot
+
+with JSONBot("https://pypi.org") as bot:
+    for package in ["requests", "beautifulsoup4"]:
+        info = bot.get("/pypi/{}/json".format(package)).json['info']
+        print(info['name'], info['version'], "-", info['summary'])
 ```
+
+```
+requests 2.34.2 - Python HTTP for Humans.
+beautifulsoup4 4.15.0 - Screen-scraping library
+```
+
+### Check whether passwords have leaked
+
+Only the first characters of the hash of each password are sent.
+
+```py
+from pybots import PwnedPasswordsBot
+
+with PwnedPasswordsBot() as bot:
+    counts = bot.counts("123456", "correct horse battery staple", "xK9#vQ2!pLm7@wRz")
+    for password, count in counts.items():
+        print("{:<30} seen {} times".format(password, count))
+```
+
+```
+123456                         seen 210463629 times
+correct horse battery staple   seen 391 times
+xK9#vQ2!pLm7@wRz               seen 0 times
+```
+
+### Interact with a program
+
+```py
+from pybots import ProcessBot
+
+with ProcessBot("bc -l", timeout=5) as bot:
+    print(bot.send_receive("scale=20; 4*a(1)").strip())
+```
+
+```
+3.14159265358979323844
+```
+
+### Send an email
+
+```py
+from pybots import SMTPBot
+
+credentials = ("me@example.com", "password")
+with SMTPBot("smtp.example.com", security="starttls", auth=credentials) as bot:
+    to = ["you@example.com", "boss@example.com"]
+    bot.sendmail(to, "Report", "See the attachment.", "report.pdf")
+```
+
+### Create your own bot
+
+```py
+from pybots import HTTPBot
+
+class QuotesBot(HTTPBot):
+    def __init__(self, **kwargs):
+        super().__init__("https://quotes.toscrape.com", **kwargs)
+
+    def by_tag(self, tag):
+        self.get("/tag/{}/".format(tag))
+        return [quote.text for quote in self.soup.select(".quote .text")]
+
+with QuotesBot(verbose=True) as bot:  # verbose=True shows each request and response
+    print(bot.by_tag("humor")[1])
+```
+
+More examples: [complete scripts](https://python-pybots.readthedocs.io/en/latest/examples/recipes.html) (website monitoring, CSV export, data breach report, backup of network devices, ...) and [each bot in detail](https://python-pybots.readthedocs.io/en/latest/core.html).
+
+> **Proxy**: the bots use the proxy settings of the system. Add `no_proxy=True` to ignore them, e.g. for a host of the local network.
 
 ## :ghost: Supported Bots
 
@@ -45,10 +133,15 @@ All the following bots use the same interface providing uniformized logging.
 
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
-HTTP | For browsing and parsing a Web page with BeautifulSoup
-IRC | For connecting to an IRC server on a given channel with a given nickname
-JSON | For dealing with a JSON API
-TCP | For opening a TCP socket
+[`FTPBot`](https://python-pybots.readthedocs.io/en/latest/core.html#ftpbot) | For exchanging files with an FTP(S) server
+[`HTTPBot`](https://python-pybots.readthedocs.io/en/latest/core.html#httpbot) | For browsing and parsing a Web page with BeautifulSoup
+[`IRCBot`](https://python-pybots.readthedocs.io/en/latest/core.html#ircbot) | For connecting to an IRC server on a given channel with a given nickname
+[`JSONBot`](https://python-pybots.readthedocs.io/en/latest/core.html#jsonbot) | For dealing with a JSON API
+[`ProcessBot`](https://python-pybots.readthedocs.io/en/latest/core.html#processbot) | For interacting with a local program
+[`SMTPBot`](https://python-pybots.readthedocs.io/en/latest/core.html#smtpbot) | For sending emails
+[`TCPBot`](https://python-pybots.readthedocs.io/en/latest/core.html#tcpbot) | For opening a TCP socket
+[`TelnetBot`](https://python-pybots.readthedocs.io/en/latest/core.html#telnetbot) | For opening a Telnet session
+[`UDPBot`](https://python-pybots.readthedocs.io/en/latest/core.html#udpbot) | For exchanging UDP datagrams
 
 
 ### CTF Platforms
@@ -57,9 +150,9 @@ Each of these bots is aimed to parse inputs from a challenge and to send the ans
 
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
-RingZer0 | Web bot for all kinds of challenges
-RootMe | IRC bot for programming challenges
-ZSIS | Web bot for programming challenges (website offline)
+[`RingZer0Bot`](https://python-pybots.readthedocs.io/en/latest/bots.html#ringzer0bot) | Web bot for all kinds of challenges
+[`RootMeIRCBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#rootmeircbot) | IRC bot for programming challenges
+[`ZSISBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#zsisbot) | Web bot for programming challenges (website offline)
 
 
 ### Security Services
@@ -68,19 +161,19 @@ These bots are built upon an API layer that defines corresponding interfaces to 
 
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
-Censys | JSON bot that checks for IP's and domains (based on the API v1, retired by Censys)
-Ghost Project | Web bot that checks for emails (disabled ; the service has become paid)
-HaveIBeenPwned? | JSON bot that checks for emails and passwords
-HaveIBeenSold? | JSON bot that checks for emails (disabled ; the service has been discontinued)
-Nuclear Leaks | Web bot that checks for emails and domains (website offline)
-Shodan | JSON bot that checks for IP's
+[`CensysBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#censysbot) | JSON bot that checks for IP's and domains (based on the API v1, retired by Censys)
+`GhostProjectBot` | Web bot that checks for emails (disabled ; the service has become paid)
+[`HaveIBeenPwnedBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#haveibeenpwnedbot) | JSON bot that checks for emails and domains ; see also `PwnedPasswordsBot` for the passwords
+`HaveIBeenSoldBot` | JSON bot that checks for emails (disabled ; the service has been discontinued)
+`NuclearLeaksBot` | Web bot that checks for emails and domains (website offline)
+[`ShodanBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#shodanbot) | JSON bot that checks for IP's
 
 ### Utility Services
 
 **Name** |  **Description**
 :----------:|---------------------------------------------------------------
-Git | Web bot that can retrieve a Git repository
-PostBin | Web bot that can perform Bin operations
+[`GitRecoveryBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#gitrecoverybot) | Web bot that can retrieve a Git repository
+[`PostBinBot`](https://python-pybots.readthedocs.io/en/latest/bots.html#postbinbot) | Web bot that can perform Bin operations
 
 ### API Clients
 

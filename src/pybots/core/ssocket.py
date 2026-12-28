@@ -10,6 +10,7 @@ import codecs
 import ipaddress
 import re
 import socket
+import ssl
 from tinyscript.helpers.decorators import *
 from urllib.parse import unquote, urlparse
 from urllib.request import proxy_bypass
@@ -17,7 +18,7 @@ from urllib.request import proxy_bypass
 from .template import Template
 
 
-__all__ = ["SocketBot"]
+__all__ = ["RemoteBot", "SocketBot"]
 
 
 class ProxyError(socket.error):
@@ -111,96 +112,49 @@ TUNNELS = {
 }
 
 
-class SocketBot(Template):
+def ssl_context(verify=True):
     """
-    Generic socket bot.
-    
-    Inspired from implementation available at:
-     https://gist.github.com/leonjza/f35a7252babdf77c8421
+    Create the context of a TLS connection.
 
-    :param host:     hostname or IP address
-    :param port:     port number
-    :param disp:     display all exchanged messages or not
+    :param verify: verify the certificate of the host ; this can also be the path to the CA certificates to be trusted
+    """
+    context = ssl.create_default_context(cafile=verify if isinstance(verify, str) else None)
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+class RemoteBot(Template):
+    """
+    Base class for the bots connecting to a remote host, through the Socks proxy of the system if any.
+
     :param verbose:  verbose mode or not
-    :param prefix:   prefix messages for display or not
     :param no_proxy: force ignoring the proxy
     """
-    prefix_srv = "[SRV]"
-    prefix_bot = "[BOT]"
-
-    def __init__(self, host, port, disp=False, verbose=False, prefix=False, no_proxy=False):
-        super(SocketBot, self).__init__(verbose, no_proxy)
-        self.socket = None
-        self.buffer = ""
-        self.disp = disp
-        self.host = host
-        self.port = port
-        self.prefix = prefix
+    def __init__(self, verbose=False, no_proxy=False):
+        super(RemoteBot, self).__init__(verbose, no_proxy)
         self._set_proxy()
-        self._reset_decoder()
 
-    def _open(self, timeout=None):
+    def _open_connection(self, host, port, timeout=None):
         """
-        Open a socket to the remote host, through the proxy if any.
+        Open a TCP connection to the given host, through the proxy if any.
 
+        :param host:    hostname or IP address
+        :param port:    port number
         :param timeout: socket timeout
         """
-        if self._proxy is None or proxy_bypass(self.host):
-            return socket.create_connection((self.host, self.port), timeout)
+        if not self._use_proxy(host):
+            return socket.create_connection((host, port), timeout)
         self.logger.debug("Connecting through the proxy ({}:{})...".format(self._proxy.hostname, self._proxy.port))
         s = socket.create_connection((self._proxy.hostname, self._proxy.port), timeout)
         try:
             user, password = [None if x is None else unquote(x) for x in (self._proxy.username, self._proxy.password)]
-            TUNNELS[self._proxy.scheme](s, self.host, int(self.port), user, password)
+            TUNNELS[self._proxy.scheme](s, host, int(port), user, password)
         except Exception:
             s.close()
             raise
         return s
-
-    def _receive(self, length=1024, disp=None):
-        """
-        Read data off the socket, keeping it as is (that is, including the end of lines).
-
-        :param length: length of data to be read
-        :param disp:   display the received data
-        """
-        self.logger.debug("Reading block of {}B...".format(length))
-        data = ""
-        try:
-            raw = self.socket.recv(length)
-            # the decoder keeps the incomplete multi-byte characters for the next read
-            data = self._decoder.decode(raw)
-            self._eof = raw == b""
-        except socket.error as e:
-            self.logger.exception(str(e))
-            self.close()
-        except AttributeError:  # occurs when self.socket is closed
-            pass
-        self._eof |= self.socket is None
-        if (self.disp if disp is None else disp) and len(data.strip()) > 0:
-            print(self.__prefix_data(data, 'r'))
-        return data
-
-    def _reset_decoder(self):
-        """
-        Reset the state related to the received data, for use with a new connection.
-        """
-        self._decoder = codecs.getincrementaldecoder('utf-8')("replace")
-        self._eof = False
-
-    def __prefix_data(self, data, mode='r'):
-        """
-        Prefix data with bot/server mark if set through self.prefix.
-
-        :param data: data to be prefixed
-        :param mode: 'r' for read (from server), 'w' for write (from bot)
-        :return:     data prefixed accordingly
-        """
-        if self.prefix:
-            prefix = [self.prefix_bot, self.prefix_srv][mode == 'r']
-            l = len(prefix)
-            data = prefix + " " + "\n {0}".format(l * " ").join(data.split('\n'))
-        return data.strip()
 
     def _set_proxy(self, **kwargs):
         """
@@ -219,6 +173,114 @@ class SocketBot(Template):
         if not proxy.hostname or not proxy.port:
             raise ValueError("Bad proxy (missing host or port)")
         self._proxy = proxy
+
+    def _use_proxy(self, host):
+        """
+        Check if the given host must be contacted through the proxy.
+
+        :param host: hostname or IP address
+        """
+        return self._proxy is not None and not proxy_bypass(host)
+
+
+class SocketBot(RemoteBot):
+    """
+    Generic socket bot.
+    
+    Inspired from implementation available at:
+     https://gist.github.com/leonjza/f35a7252babdf77c8421
+
+    :param host:     hostname or IP address
+    :param port:     port number
+    :param disp:     display all exchanged messages or not
+    :param verbose:  verbose mode or not
+    :param prefix:   prefix messages for display or not
+    :param no_proxy: force ignoring the proxy
+    """
+    prefix_srv = "[SRV]"
+    prefix_bot = "[BOT]"
+    # default end of line characters while writing
+    eol = "\n"
+    # default number of bytes to be read at once
+    block_size = 1024
+    # whether the connection is to be closed when nothing is received within the timeout
+    close_on_timeout = True
+
+    def __init__(self, host, port, disp=False, verbose=False, prefix=False, no_proxy=False):
+        super(SocketBot, self).__init__(verbose, no_proxy)
+        self.socket = None
+        self.buffer = ""
+        self.disp = disp
+        self.host = host
+        self.port = port
+        self.prefix = prefix
+        self._reset_decoder()
+
+    def _open(self, timeout=None):
+        """
+        Open a socket to the remote host, through the proxy if any.
+
+        :param timeout: socket timeout
+        """
+        return self._open_connection(self.host, self.port, timeout)
+
+    def _filter(self, raw):
+        """
+        Process the received bytes before they are decoded, e.g. for handling the control sequences of a protocol.
+
+        :param raw: received bytes
+        """
+        return raw
+
+    def _receive(self, length=None, disp=None):
+        """
+        Read data off the socket, keeping it as is (that is, including the end of lines).
+
+        :param length: length of data to be read (default: self.block_size)
+        :param disp:   display the received data
+        """
+        length = length or self.block_size
+        self.logger.debug("Reading block of {}B...".format(length))
+        data, self._timeout = "", False
+        try:
+            raw = self.socket.recv(length)
+            # the decoder keeps the incomplete multi-byte characters for the next read
+            data = self._decoder.decode(self._filter(raw))
+            self._eof = raw == b""
+        except socket.error as e:
+            self._timeout = isinstance(e, socket.timeout)
+            if self._timeout and not self.close_on_timeout:
+                self.logger.debug("Nothing received within the timeout")
+                return ""
+            self.logger.exception(str(e))
+            self.close()
+        except AttributeError:  # occurs when self.socket is closed
+            pass
+        self._eof |= self.socket is None
+        if (self.disp if disp is None else disp) and len(data.strip()) > 0:
+            print(self.__prefix_data(data, 'r'))
+        return data
+
+    def _reset_decoder(self):
+        """
+        Reset the state related to the received data, for use with a new connection.
+        """
+        self._decoder = codecs.getincrementaldecoder('utf-8')("replace")
+        self._eof = self._timeout = False
+
+    def __prefix_data(self, data, mode='r'):
+        """
+        Prefix data with bot/server mark if set through self.prefix.
+
+        :param data: data to be prefixed
+        :param mode: 'r' for read (from server), 'w' for write (from bot)
+        :return:     data prefixed accordingly
+        """
+        if self.prefix:
+            prefix = [self.prefix_bot, self.prefix_srv][mode == 'r']
+            l = len(prefix)
+            data = prefix + " " + "\n {0}".format(l * " ").join(data.split('\n'))
+        return data.strip()
 
     def close(self):
         """
@@ -259,11 +321,11 @@ class SocketBot(Template):
             self.logger.error("Missing parameter (host and/or port)")
 
     @try_or_die("Read failed")
-    def read(self, length=1024, disp=None):
+    def read(self, length=None, disp=None):
         """
         Read a given length of bytes off the socket.
 
-        :param length: length of data to be read
+        :param length: length of data to be read (default: self.block_size)
         :param disp:   display the received data
         """
         return self._receive(length, disp).rstrip("\r\n")
@@ -298,9 +360,9 @@ class SocketBot(Template):
         else:
             self.logger.error("Incorrect pattern")
             return
-        i = 0
+        i, self._timeout = 0, False
         while end() is None:
-            if i >= limit or self._eof:
+            if i >= limit or self._eof or self._timeout:
                 self.logger.debug("No pattern found")
                 return ""
             self.buffer += self._receive(disp=disp)
@@ -317,13 +379,13 @@ class SocketBot(Template):
         r = isinstance(args[0], int) if len(args) > 0 else 'pattern' not in kwargs.keys()
         return [self.read_until, self.read][r](*args, **kwargs)
 
-    def send_receive(self, data='', pattern='\n', eol='\n', disp=None, sanitize=lambda x: x):
+    def send_receive(self, data='', pattern='\n', eol=None, disp=None, sanitize=lambda x: x):
         """
         Write input data to the socket and directly read until a given pattern.
 
         :param data:     input data to be sent
         :param pattern:  input pattern until which the data must be read
-        :param eol:      end of line characters
+        :param eol:      end of line characters (default: self.eol)
         :param disp:     display the sent data
         :param sanitize: sanitization function, e.g. for avoiding leaking a password in the debug information
         """
@@ -331,15 +393,16 @@ class SocketBot(Template):
         return self.read_until(pattern, disp)
 
     @try_or_die("Write failed")
-    def write(self, data='', eol='\n', disp=None, sanitize=lambda x: x):
+    def write(self, data='', eol=None, disp=None, sanitize=lambda x: x):
         """
         Write input data to the socket.
 
         :param data:     input data to be sent
-        :param eol:      end of line characters
+        :param eol:      end of line characters (default: self.eol)
         :param disp:     display the sent data
         :param sanitize: sanitization function, e.g. for avoiding leaking a password in the debug information
         """
+        eol = self.eol if eol is None else eol
         raw = data if isinstance(data, bytes) else data.encode('utf-8')
         data = raw.decode('utf-8', "replace")
         d = sanitize(data)
@@ -359,5 +422,10 @@ class SocketBot(Template):
         if [disp, self.disp][disp is None]:
             print(self.__prefix_data(data, 'w'))
         return data
-    send = write
+
+    def send(self, *args, **kwargs):
+        """
+        Alias for write.
+        """
+        return self.write(*args, **kwargs)
 

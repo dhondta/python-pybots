@@ -15,6 +15,7 @@ nav:
   - Available bots: bots.md
   - Creating bots: create.md
   - Examples:
+      - Recipes: examples/recipes.md
       - Hackvent 2017: examples/hackvent-2017.md
       - RingZer0: examples/ringzer0.md
       - Root-Me: examples/rootme.md
@@ -58,10 +59,13 @@ markdown_extensions:
   - admonition
   - attr_list
   - def_list
+  - md_in_html
   - pymdownx.details
   - pymdownx.highlight
   - pymdownx.inlinehilite
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - tables
   - toc:
       permalink: true

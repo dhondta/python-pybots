@@ -24,7 +24,7 @@ Note that, if a bot is used behind a proxy, it will use system's proxy settings.
 
 ```python
 with MyBot("LAN_host", 1234, no_proxy=True) as bot:
-    # ...
+    ...
 ```
 
 -----
@@ -33,9 +33,15 @@ with MyBot("LAN_host", 1234, no_proxy=True) as bot:
 
 Each module is documented. Python's built-in `help` function can thus be used to get help from an interactive console.
 
-![](img/help-pybots.png)
+```pycon
+>>> from pybots import HTTPBot
+>>> help(HTTPBot)
+Help on class HTTPBot in module pybots.core.protocols.http:
 
-![](img/help-httpbot.png)
+class HTTPBot(pybots.core.web.WebBot)
+ |  HTTPBot(url, auth=None, verbose=False, no_proxy=False, random_uagent=False)
+ [...]
+```
 
 -----
 
@@ -107,4 +113,57 @@ with MyBot(...) as bot:
 
 !!! note "Default behavior"
     Fail-close (the bot crashes if the preamble fails and displays the exception with its traceback)
+
+- **Password testing**: If a bot defines an `auth` method that tells whether a password is valid, it gets the methods of the table below. Each of them returns the password found or, with `stop=False`, the list of all the valid ones. If `username` is given, it is passed to `auth` before the password.
+
+**Method** | **Passwords tried**
+--- | ---
+`dictionary(path)` | The lines of a file
+`bruteforce(maxlen, alphabet=..., minlen=1)` | All the combinations of an alphabet
+`bruteforce_mask(mask)` | Those matching a mask, e.g. `?d?d?d`
+`bruteforce_pin(length=4)` | The PIN codes of the given length
+`bruteforce_re(regex)` | Those matching a regular expression
+
+```python
+from pybots import HTTPBot
+
+class LoginBot(HTTPBot):
+    def auth(self, username, password):
+        self.post("/login", data={'username': username, 'password': password})
+        return "Invalid credentials" not in self.response.text
+
+with LoginBot("http://challenge.example.com") as bot:
+    password = bot.dictionary("passwords.txt", username="admin")
+```
+
+!!! warning "Authorization"
+    Only test the passwords of systems that you own or that you are explicitly allowed to test.
+
+-----
+
+## Handling errors
+
+Depending on what fails, a bot either stops the program or lets it continue:
+
+**Failure** | **Behavior**
+--- | ---
+Connection of a `SocketBot`, `FTPBot` or `SMTPBot` | The error is logged and the program exits (`SystemExit`)
+HTTP request without response | A warning is logged and `response` is `None`
+Reading or writing on a closed connection, or pattern not found | An empty string is returned
+FTP command or sending of an email | A warning is logged and `None` is returned
+Call of an [API class](apis.md) | An `APIError` is raised
+
+When many hosts are contacted, `SystemExit` can be caught in order to go on with the next one:
+
+```python
+from pybots.core.ssocket import SocketBot
+
+for host in ["host1.example.com", "host2.example.com"]:
+    try:
+        with SocketBot(host, 22) as bot:
+            bot.connect(timeout=3)
+            print(host, bot.read())
+    except SystemExit:
+        print(host, "is not reachable")
+```
 

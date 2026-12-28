@@ -2,10 +2,16 @@
 
 ```
 Template
-├── SocketBot
-│   ├── IRCBot
-│   │   └── RootMeIRCBot
-│   └── TCPBot (alias: Netcat)
+├── RemoteBot
+│   ├── FTPBot
+│   ├── SMTPBot
+│   └── SocketBot
+│       ├── IRCBot
+│       │   └── RootMeIRCBot
+│       ├── ProcessBot
+│       ├── TCPBot (alias: Netcat)
+│       ├── TelnetBot
+│       └── UDPBot
 └── WebBot
     ├── HTTPBot
     │   ├── GitRecoveryBot
@@ -100,7 +106,7 @@ The following steps show how to create the `IRCBot` class:
         def __init__(self, host, port=6667):
     ```
 
-3. IRC bot's initialization requires to provide a nickname (e.g. by default `ircbot`), eventually a fullname (e.g. by default `IRC Bot`) and also a channel. Note that other arguments can be simply passed to the parent class (for handling verbose mode and proxy bypass).
+3. IRC bot's initialization requires to provide a nickname (e.g. by default `ircbot`), optionally a fullname (e.g. by default `IRC Bot`) and also a channel. Note that other arguments can be simply passed to the parent class (for handling verbose mode and proxy bypass).
 
     ```python
     class IRCBot(SocketBot):
@@ -108,7 +114,7 @@ The following steps show how to create the `IRCBot` class:
              fullname="IRC Bot", *args, **kwargs):
     ```
 
-4. Now that the signature is ready, the first thing to do is to initialize the general bot (handling the precomputation). Input arguments can eventually set as attributes.
+4. Now that the signature is ready, the first thing to do is to initialize the general bot (handling the precomputation). Input arguments can then be set as attributes.
 
     ```python
     class IRCBot(SocketBot):
@@ -130,7 +136,7 @@ The following steps show how to create the `IRCBot` class:
             self.connect()
     ```
 
-6. At this point, instead of using the `preamble` method (which can be left for application-specific bots), preamble actions can be written at the end of `__init__`. For the IRC protocol (explained in [RFC 2812](https://tools.ietf.org/html/rfc2812), several messages must be exchanged with the server in order to enter a chatroom
+6. At this point, instead of using the `preamble` method (which can be left for application-specific bots), preamble actions can be written at the end of `__init__`. For the IRC protocol (explained in [RFC 2812](https://tools.ietf.org/html/rfc2812)), several messages must be exchanged with the server in order to enter a chatroom
 
     ```python
     class IRCBot(SocketBot):

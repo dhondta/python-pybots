@@ -45,7 +45,7 @@ class IRCBot(SocketBot):
         self.msg("nickserv", "iNOOPE")
         self.join(channel)
 
-    def _receive(self, length=1024, disp=None):
+    def _receive(self, length=None, disp=None):
         """
         Read data off the socket, answer to the PING messages (otherwise, the server ends the session) and check for
          errors.

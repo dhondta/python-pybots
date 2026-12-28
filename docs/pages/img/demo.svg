@@ -1,0 +1,127 @@
+<svg class="rich-terminal" viewBox="0 0 1043 538.0" xmlns="http://www.w3.org/2000/svg">
+    <!-- Generated with Rich https://www.textualize.io -->
+    <style>
+
+    .pybots-matrix {
+        font-family: Fira Code, monospace;
+        font-size: 20px;
+        line-height: 24.4px;
+        font-variant-east-asian: full-width;
+    }
+
+    .pybots-title {
+        font-size: 18px;
+        font-weight: bold;
+        font-family: arial;
+    }
+
+    .pybots-r1 { fill: #98a84b;font-weight: bold }
+.pybots-r2 { fill: #c5c8c6 }
+.pybots-r3 { fill: #ff4689 }
+.pybots-r4 { fill: #f8f8f2 }
+.pybots-r5 { fill: #e6db74 }
+.pybots-r6 { fill: #66d9ef }
+.pybots-r7 { fill: #ae81ff }
+.pybots-r8 { fill: #a6e22e }
+.pybots-r9 { fill: #68a0b3;font-weight: bold }
+.pybots-r10 { fill: #d0b344;font-weight: bold }
+.pybots-r11 { fill: #98729f;font-weight: bold }
+    </style>
+
+    <defs>
+    <clipPath id="pybots-clip-terminal">
+      <rect x="0" y="0" width="1023.8" height="487.0" />
+    </clipPath>
+    <clipPath id="pybots-line-0">
+    <rect x="0" y="1.5" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-1">
+    <rect x="0" y="25.9" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-2">
+    <rect x="0" y="50.3" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-3">
+    <rect x="0" y="74.7" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-4">
+    <rect x="0" y="99.1" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-5">
+    <rect x="0" y="123.5" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-6">
+    <rect x="0" y="147.9" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-7">
+    <rect x="0" y="172.3" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-8">
+    <rect x="0" y="196.7" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-9">
+    <rect x="0" y="221.1" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-10">
+    <rect x="0" y="245.5" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-11">
+    <rect x="0" y="269.9" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-12">
+    <rect x="0" y="294.3" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-13">
+    <rect x="0" y="318.7" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-14">
+    <rect x="0" y="343.1" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-15">
+    <rect x="0" y="367.5" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-16">
+    <rect x="0" y="391.9" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-17">
+    <rect x="0" y="416.3" width="1024.8" height="24.65"/>
+            </clipPath>
+<clipPath id="pybots-line-18">
+    <rect x="0" y="440.7" width="1024.8" height="24.65"/>
+            </clipPath>
+    </defs>
+
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1041" height="536" rx="8"/><text class="pybots-title" fill="#c5c8c6" text-anchor="middle" x="520" y="27">PyBots</text>
+            <g transform="translate(26,22)">
+            <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
+            <circle cx="22" cy="0" r="7" fill="#febc2e"/>
+            <circle cx="44" cy="0" r="7" fill="#28c840"/>
+            </g>
+
+    <g transform="translate(9, 41)" clip-path="url(#pybots-clip-terminal)">
+
+    <g class="pybots-matrix">
+    <text class="pybots-r1" x="0" y="20" textLength="158.6" clip-path="url(#pybots-line-0)">$&#160;cat&#160;quiz.py</text><text class="pybots-r2" x="1024.8" y="20" textLength="12.2" clip-path="url(#pybots-line-0)">
+</text><text class="pybots-r3" x="0" y="44.4" textLength="73.2" clip-path="url(#pybots-line-1)">import</text><text class="pybots-r4" x="85.4" y="44.4" textLength="24.4" clip-path="url(#pybots-line-1)">re</text><text class="pybots-r2" x="1024.8" y="44.4" textLength="12.2" clip-path="url(#pybots-line-1)">
+</text><text class="pybots-r3" x="0" y="68.8" textLength="48.8" clip-path="url(#pybots-line-2)">from</text><text class="pybots-r4" x="61" y="68.8" textLength="73.2" clip-path="url(#pybots-line-2)">pybots</text><text class="pybots-r3" x="146.4" y="68.8" textLength="73.2" clip-path="url(#pybots-line-2)">import</text><text class="pybots-r4" x="231.8" y="68.8" textLength="73.2" clip-path="url(#pybots-line-2)">TCPBot</text><text class="pybots-r2" x="1024.8" y="68.8" textLength="12.2" clip-path="url(#pybots-line-2)">
+</text><text class="pybots-r2" x="1024.8" y="93.2" textLength="12.2" clip-path="url(#pybots-line-3)">
+</text><text class="pybots-r4" x="0" y="117.6" textLength="97.6" clip-path="url(#pybots-line-4)">QUESTION</text><text class="pybots-r3" x="109.8" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">=</text><text class="pybots-r4" x="134.2" y="117.6" textLength="24.4" clip-path="url(#pybots-line-4)">re</text><text class="pybots-r3" x="158.6" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">.</text><text class="pybots-r4" x="170.8" y="117.6" textLength="85.4" clip-path="url(#pybots-line-4)">compile</text><text class="pybots-r4" x="256.2" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">(</text><text class="pybots-r5" x="268.4" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">r</text><text class="pybots-r5" x="280.6" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">&quot;</text><text class="pybots-r5" x="292.8" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">(</text><text class="pybots-r5" x="305" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">\</text><text class="pybots-r5" x="317.2" y="117.6" textLength="48.8" clip-path="url(#pybots-line-4)">d+)&#160;</text><text class="pybots-r5" x="366" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">\</text><text class="pybots-r5" x="378.2" y="117.6" textLength="36.6" clip-path="url(#pybots-line-4)">*&#160;(</text><text class="pybots-r5" x="414.8" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">\</text><text class="pybots-r5" x="427" y="117.6" textLength="73.2" clip-path="url(#pybots-line-4)">d+)&#160;=&#160;</text><text class="pybots-r5" x="500.2" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">\</text><text class="pybots-r5" x="512.4" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">?</text><text class="pybots-r5" x="524.6" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">&quot;</text><text class="pybots-r4" x="536.8" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">)</text><text class="pybots-r2" x="1024.8" y="117.6" textLength="12.2" clip-path="url(#pybots-line-4)">
+</text><text class="pybots-r2" x="1024.8" y="142" textLength="12.2" clip-path="url(#pybots-line-5)">
+</text><text class="pybots-r6" x="0" y="166.4" textLength="48.8" clip-path="url(#pybots-line-6)">with</text><text class="pybots-r4" x="61" y="166.4" textLength="73.2" clip-path="url(#pybots-line-6)">TCPBot</text><text class="pybots-r4" x="134.2" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">(</text><text class="pybots-r5" x="146.4" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">&quot;</text><text class="pybots-r5" x="158.6" y="166.4" textLength="256.2" clip-path="url(#pybots-line-6)">challenge.example.com</text><text class="pybots-r5" x="414.8" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">&quot;</text><text class="pybots-r4" x="427" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">,</text><text class="pybots-r7" x="451.4" y="166.4" textLength="48.8" clip-path="url(#pybots-line-6)">1337</text><text class="pybots-r4" x="500.2" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">,</text><text class="pybots-r4" x="524.6" y="166.4" textLength="48.8" clip-path="url(#pybots-line-6)">disp</text><text class="pybots-r3" x="573.4" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">=</text><text class="pybots-r6" x="585.6" y="166.4" textLength="48.8" clip-path="url(#pybots-line-6)">True</text><text class="pybots-r4" x="634.4" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">,</text><text class="pybots-r4" x="658.8" y="166.4" textLength="73.2" clip-path="url(#pybots-line-6)">prefix</text><text class="pybots-r3" x="732" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">=</text><text class="pybots-r6" x="744.2" y="166.4" textLength="48.8" clip-path="url(#pybots-line-6)">True</text><text class="pybots-r4" x="793" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">)</text><text class="pybots-r6" x="817.4" y="166.4" textLength="24.4" clip-path="url(#pybots-line-6)">as</text><text class="pybots-r4" x="854" y="166.4" textLength="36.6" clip-path="url(#pybots-line-6)">bot</text><text class="pybots-r4" x="890.6" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">:</text><text class="pybots-r2" x="1024.8" y="166.4" textLength="12.2" clip-path="url(#pybots-line-6)">
+</text><text class="pybots-r6" x="48.8" y="190.8" textLength="36.6" clip-path="url(#pybots-line-7)">for</text><text class="pybots-r4" x="97.6" y="190.8" textLength="12.2" clip-path="url(#pybots-line-7)">_</text><text class="pybots-r3" x="122" y="190.8" textLength="24.4" clip-path="url(#pybots-line-7)">in</text><text class="pybots-r8" x="158.6" y="190.8" textLength="61" clip-path="url(#pybots-line-7)">range</text><text class="pybots-r4" x="219.6" y="190.8" textLength="12.2" clip-path="url(#pybots-line-7)">(</text><text class="pybots-r7" x="231.8" y="190.8" textLength="12.2" clip-path="url(#pybots-line-7)">3</text><text class="pybots-r4" x="244" y="190.8" textLength="12.2" clip-path="url(#pybots-line-7)">)</text><text class="pybots-r4" x="256.2" y="190.8" textLength="12.2" clip-path="url(#pybots-line-7)">:</text><text class="pybots-r2" x="1024.8" y="190.8" textLength="12.2" clip-path="url(#pybots-line-7)">
+</text><text class="pybots-r4" x="97.6" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">a</text><text class="pybots-r4" x="109.8" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">,</text><text class="pybots-r4" x="134.2" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">b</text><text class="pybots-r3" x="158.6" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">=</text><text class="pybots-r4" x="183" y="215.2" textLength="97.6" clip-path="url(#pybots-line-8)">QUESTION</text><text class="pybots-r3" x="280.6" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">.</text><text class="pybots-r4" x="292.8" y="215.2" textLength="73.2" clip-path="url(#pybots-line-8)">search</text><text class="pybots-r4" x="366" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">(</text><text class="pybots-r4" x="378.2" y="215.2" textLength="36.6" clip-path="url(#pybots-line-8)">bot</text><text class="pybots-r3" x="414.8" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">.</text><text class="pybots-r4" x="427" y="215.2" textLength="122" clip-path="url(#pybots-line-8)">read_until</text><text class="pybots-r4" x="549" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">(</text><text class="pybots-r4" x="561.2" y="215.2" textLength="97.6" clip-path="url(#pybots-line-8)">QUESTION</text><text class="pybots-r4" x="658.8" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">)</text><text class="pybots-r4" x="671" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">)</text><text class="pybots-r3" x="683.2" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">.</text><text class="pybots-r4" x="695.4" y="215.2" textLength="73.2" clip-path="url(#pybots-line-8)">groups</text><text class="pybots-r4" x="768.6" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">(</text><text class="pybots-r4" x="780.8" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">)</text><text class="pybots-r2" x="1024.8" y="215.2" textLength="12.2" clip-path="url(#pybots-line-8)">
+</text><text class="pybots-r4" x="97.6" y="239.6" textLength="36.6" clip-path="url(#pybots-line-9)">bot</text><text class="pybots-r3" x="134.2" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">.</text><text class="pybots-r4" x="146.4" y="239.6" textLength="61" clip-path="url(#pybots-line-9)">write</text><text class="pybots-r4" x="207.4" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">(</text><text class="pybots-r8" x="219.6" y="239.6" textLength="36.6" clip-path="url(#pybots-line-9)">str</text><text class="pybots-r4" x="256.2" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">(</text><text class="pybots-r8" x="268.4" y="239.6" textLength="36.6" clip-path="url(#pybots-line-9)">int</text><text class="pybots-r4" x="305" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">(</text><text class="pybots-r4" x="317.2" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">a</text><text class="pybots-r4" x="329.4" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">)</text><text class="pybots-r3" x="353.8" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">*</text><text class="pybots-r8" x="378.2" y="239.6" textLength="36.6" clip-path="url(#pybots-line-9)">int</text><text class="pybots-r4" x="414.8" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">(</text><text class="pybots-r4" x="427" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">b</text><text class="pybots-r4" x="439.2" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">)</text><text class="pybots-r4" x="451.4" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">)</text><text class="pybots-r4" x="463.6" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">)</text><text class="pybots-r2" x="1024.8" y="239.6" textLength="12.2" clip-path="url(#pybots-line-9)">
+</text><text class="pybots-r4" x="48.8" y="264" textLength="36.6" clip-path="url(#pybots-line-10)">bot</text><text class="pybots-r3" x="85.4" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">.</text><text class="pybots-r4" x="97.6" y="264" textLength="122" clip-path="url(#pybots-line-10)">read_until</text><text class="pybots-r4" x="219.6" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">(</text><text class="pybots-r5" x="231.8" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">&quot;</text><text class="pybots-r5" x="244" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">}</text><text class="pybots-r5" x="256.2" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">&quot;</text><text class="pybots-r4" x="268.4" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">)</text><text class="pybots-r2" x="1024.8" y="264" textLength="12.2" clip-path="url(#pybots-line-10)">
+</text><text class="pybots-r1" x="0" y="288.4" textLength="195.2" clip-path="url(#pybots-line-11)">$&#160;python&#160;quiz.py</text><text class="pybots-r2" x="1024.8" y="288.4" textLength="12.2" clip-path="url(#pybots-line-11)">
+</text><text class="pybots-r9" x="0" y="312.8" textLength="61" clip-path="url(#pybots-line-12)">[SRV]</text><text class="pybots-r2" x="61" y="312.8" textLength="512.4" clip-path="url(#pybots-line-12)">&#160;Welcome!&#160;Answer&#160;3&#160;questions&#160;in&#160;2&#160;seconds.</text><text class="pybots-r2" x="1024.8" y="312.8" textLength="12.2" clip-path="url(#pybots-line-12)">
+</text><text class="pybots-r9" x="0" y="337.2" textLength="61" clip-path="url(#pybots-line-13)">[SRV]</text><text class="pybots-r2" x="61" y="337.2" textLength="170.8" clip-path="url(#pybots-line-13)">&#160;127&#160;*&#160;348&#160;=&#160;?</text><text class="pybots-r2" x="1024.8" y="337.2" textLength="12.2" clip-path="url(#pybots-line-13)">
+</text><text class="pybots-r10" x="0" y="361.6" textLength="61" clip-path="url(#pybots-line-14)">[BOT]</text><text class="pybots-r2" x="61" y="361.6" textLength="73.2" clip-path="url(#pybots-line-14)">&#160;44196</text><text class="pybots-r2" x="1024.8" y="361.6" textLength="12.2" clip-path="url(#pybots-line-14)">
+</text><text class="pybots-r9" x="0" y="386" textLength="61" clip-path="url(#pybots-line-15)">[SRV]</text><text class="pybots-r2" x="61" y="386" textLength="158.6" clip-path="url(#pybots-line-15)">&#160;911&#160;*&#160;56&#160;=&#160;?</text><text class="pybots-r2" x="1024.8" y="386" textLength="12.2" clip-path="url(#pybots-line-15)">
+</text><text class="pybots-r10" x="0" y="410.4" textLength="61" clip-path="url(#pybots-line-16)">[BOT]</text><text class="pybots-r2" x="61" y="410.4" textLength="73.2" clip-path="url(#pybots-line-16)">&#160;51016</text><text class="pybots-r2" x="1024.8" y="410.4" textLength="12.2" clip-path="url(#pybots-line-16)">
+</text><text class="pybots-r9" x="0" y="434.8" textLength="61" clip-path="url(#pybots-line-17)">[SRV]</text><text class="pybots-r2" x="61" y="434.8" textLength="158.6" clip-path="url(#pybots-line-17)">&#160;74&#160;*&#160;803&#160;=&#160;?</text><text class="pybots-r2" x="1024.8" y="434.8" textLength="12.2" clip-path="url(#pybots-line-17)">
+</text><text class="pybots-r10" x="0" y="459.2" textLength="61" clip-path="url(#pybots-line-18)">[BOT]</text><text class="pybots-r2" x="61" y="459.2" textLength="73.2" clip-path="url(#pybots-line-18)">&#160;59422</text><text class="pybots-r2" x="1024.8" y="459.2" textLength="12.2" clip-path="url(#pybots-line-18)">
+</text><text class="pybots-r9" x="0" y="483.6" textLength="61" clip-path="url(#pybots-line-19)">[SRV]</text><text class="pybots-r2" x="61" y="483.6" textLength="378.2" clip-path="url(#pybots-line-19)">&#160;Well&#160;done!&#160;Here&#160;is&#160;your&#160;flag:&#160;</text><text class="pybots-r11" x="439.2" y="483.6" textLength="231.8" clip-path="url(#pybots-line-19)">FLAG{b0ts_4r3_f4st}</text><text class="pybots-r2" x="1024.8" y="483.6" textLength="12.2" clip-path="url(#pybots-line-19)">
+</text>
+    </g>
+    </g>
+</svg>
