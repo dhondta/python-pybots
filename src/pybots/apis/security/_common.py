@@ -47,13 +47,14 @@ class ServiceMixin(object):
     """
     _timeout = 30  # seconds, as some services sometimes do not answer
 
-    def _fetch(self, reqpath, method="GET", missing=None, **kwargs):
+    def _fetch(self, reqpath, method="GET", missing=None, raw=False, **kwargs):
         """
         Request a JSON object.
 
         :param reqpath: request path
         :param method:  HTTP method
         :param missing: what to return when the server responds that there is no such thing (404) instead of raising an error
+        :param raw:     return the response itself, for the few requests whose response is not a JSON object
         :param kwargs:  request parameters
         :return:        JSON object
         """
@@ -74,7 +75,10 @@ class ServiceMixin(object):
             if isinstance(details, dict):
                 if isinstance(details.get('error'), dict):
                     details = details['error']
-                message = next((str(details[k]) for k in ["detail", "message", "error", "title", "query_status"]
+                errors = details.get('errors')
+                if isinstance(errors, list) and len(errors) > 0 and isinstance(errors[0], dict):
+                    details = errors[0]
+                message = next((str(details[k]) for k in ["detail", "message", "error", "title", "query_status", "details"]
                                 if details.get(k)), message)
             raise APIError(message, r.status_code)
-        return self._json
+        return r if raw else self._json

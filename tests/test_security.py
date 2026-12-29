@@ -3,6 +3,7 @@ import json
 import signal
 import socket
 import sys
+from base64 import b64decode
 from datetime import datetime, timedelta, timezone
 from pybots import *
 from pybots.apis.security._common import cve_id, domain_name
@@ -148,8 +149,226 @@ class TestExposedDevices(BaseTestCase):
             self.assertEqual(NetlasAPI("KEY", url=url, **FAST).search("port:22", 20), [{'ip': "1.0.0.1"}])
             self.assertEqual((reqs[-1]['query'], reqs[-1]['headers']['Authorization']), ("q=port%3A22&start=20", "Bearer KEY"))
 
+    def test_wigle(self):
+        def search(r):
+            return {'success': False, 'message': "too many queries today"} if "ssid=bad" in r['query'] else \
+                   {'success': True, 'totalResults': 1, 'results': [{'ssid': "Net"}], 'searchAfter': "2"}
+        with http_server({'GET /api/v2/network/search': search, 'GET /api/v2/network/detail': lambda r:
+                          {'success': True, 'results': [{'ssid': "Net"}]} if "0A" in r['query'] else (404, "")}) as (url, reqs):
+            api = WiGLEAPI("NAME", "TOKEN", url=url, **FAST)
+            self.assertEqual(api.search(ssid="Net", freenet=True, city=None)['searchAfter'], "2")
+            self.assertEqual(parse_qs(reqs[-1]['query']), {'ssid': ["Net"], 'freenet': ["true"]})
+            self.assertEqual(reqs[-1]['headers']['Authorization'], "Basic TkFNRTpUT0tFTg==")
+            api.search("2", ssid="Net")
+            self.assertIn("searchAfter=2", reqs[-1]['query'])
+            with self.assertRaisesRegex(APIError, "too many queries"):
+                api.search(ssid="bad")
+            self.assertEqual(api.network("0A:2C:EF:3D:25:1B"), {'ssid': "Net"})
+            self.assertEqual(api.network("00:2C:EF:3D:25:1B"), {})
+            self.assertRaises(ValueError, api.network, "0A:2C:EF")
+            self.assertRaises(ValueError, api.search)
+        self.assertRaises(APIError, WiGLEAPI, "NAME")
+
+    def test_zoomeye(self):
+        def search(r):
+            q = json.loads(r['body'])
+            query = b64decode(q['qbase64']).decode()
+            data = [{'ip': "1.0.0.1", 'port': 443, 'service': "https", 'product': "nginx", 'country.name': "Belgium"},
+                    {'ip': "1.0.0.1", 'port': "22", 'service': "", 'product': None}] if query == 'ip="1.0.0.1"' else []
+            return {'code': 60000, 'total': 3 * (len(data) > 0), 'data': data, 'sent': q}
+        with http_server({'POST /v2/search': search, 'POST /v2/userinfo': {'code': 60000, 'data': {'username': "me"}},
+                          'GET /v2/vuldb/CVE-2020-0001': {'code': 60000, 'data': {'dork': "x"}},
+                          'GET /v2/vuldb/CVE-2020-0002': {'code': 50000, 'message': "broken"},
+                          'GET /v2/vuldb/CVE-2020-0003': (401, {'message': "bad key", 'details': {'url': "x"}})}) as (url, reqs), in_tmp_dir():
+            bot = ZoomEyeBot("KEY", url=url, **FAST)
+            with self.assertLogs(bot._logger, "WARNING"):
+                self.assertEqual(bot.hosts_from_file(write("1.0.0.0/30")), {'1.0.0.1': {
+                    'Ports': "22/unknown, 443/https", 'Software': "nginx", 'Hostnames': "", 'Country': "Belgium"}})
+            self.assertEqual(reqs[-1]['headers']['API-KEY'], "KEY")
+            sent = bot.search("port=22", facets=["country", "os"], sub_type="v4")['sent']
+            self.assertEqual((sent['facets'], sent['sub_type'], "fields" in sent), ("country,os", "v4", False))
+            self.assertEqual((bot.account(), bot.vulnerability("cve-2020-0001")), ({'username': "me"}, {'dork': "x"}))
+            with self.assertRaisesRegex(APIError, "broken"):
+                bot.vulnerability("CVE-2020-0002")
+            with self.assertRaisesRegex(APIError, r"bad key \(401\)"):
+                bot.vulnerability("CVE-2020-0003")
+            self.assertRaises(ValueError, bot.search, "x", sub_type="v5")
+            self.assertRaises(ValueError, bot.search, "x", page_size=0)
+        self.assertRaises(APIError, ZoomEyeAPI)
+
+
+class TestReconnaissance(BaseTestCase):
+    def test_dnsdb(self):
+        saf = lambda *names, end='{"cond": "succeeded"}': "\n".join(['{"cond": "begin"}', "{}"] + [
+            json.dumps({'obj': {'rrname': n + ".", 'rrtype': "A", 'rdata': ["1.0.0.1"]}}) for n in names] + ["", end])
+        p = "GET /dnsdb/v2/"
+        with http_server({p + "rate_limit": {'rate': {'limit': 1000}}, p + "lookup/rrset/name/none.com/ANY": saf(),
+                          p + "lookup/rrset/name/*.example.com/ANY": saf("www.example.com", "_WILDCARD_.example.com",
+                                                                        "www.example.com"),
+                          p + "lookup/rdata/ip/1.0.0.0,24/ANY": saf("a.com", end='{"cond": "limited", "msg": "limit"}'),
+                          p + "lookup/rdata/ip/2001%3Adb8%3A%3A1/ANY": saf("b.com"),
+                          p + "lookup/rdata/name/ns.com/NS": saf(end='{"cond": "failed", "msg": "timeout"}'),
+                          p + "lookup/rdata/name/cut.com/ANY": saf("a.com", end=""),
+                          p + "lookup/rdata/name/bad.com/ANY": saf(end='{"cond": "succ'),
+                          p + "lookup/rdata/name/quota.com/ANY": (429, "Error: Rate limit exceeded")}) as (url, reqs), \
+             in_tmp_dir():
+            bot = DNSDBBot("KEY", url=url)
+            self.assertEqual(bot.names_from_file(write("example.com"), days=1),
+                             {'example.com': ["*.example.com", "www.example.com"]})
+            self.assertEqual((reqs[-1]['headers']['X-API-Key'], reqs[-1]['headers']['Accept']), ("KEY", "application/x-ndjson"))
+            self.assertEqual(parse_qs(reqs[-1]['query']), {'limit': ["1000"], 'time_last_after': ["-86400"]})
+            with self.assertLogs(bot._logger, "WARNING"):
+                self.assertEqual(bot.names_from_ips_file(write("1.0.0.0/24\n2001:db8::1")),
+                                 {'1.0.0.0/24': ["a.com"], '2001:db8::1': ["b.com"]})
+            self.assertEqual((bot.rrset("none.com"), bot.quota()), ([], {'limit': 1000}))
+            for args, error in [(("ns.com", "NS"), "timeout"), (("cut.com", ), "truncated"), (("bad.com", ), "truncated"),
+                                (("quota.com", ), "429")]:
+                with self.subTest(args), self.assertRaisesRegex(APIError, error):
+                    bot.rdata.name(*args)
+            self.assertRaises(ValueError, bot.rrset, "example.com", "A/x")
+            self.assertRaises(ValueError, bot.rrset, "example.com", days=0)
+        self.assertRaises(APIError, DNSDBAPI)
+
+    def test_hunter(self):
+        def search(r):
+            q = {k: v[0] for k, v in parse_qs(r['query']).items()}
+            if q['domain'] != "example.com":
+                return 400, {'errors': [{'id': "wrong_params", 'code': 400, 'details': "bad domain"}]}
+            emails = [{'value': "%d@example.com" % i, 'type': "generic", 'first_name': "A", 'last_name': None,
+                       'sources': [{'uri': "http://x"}]} for i in range(120)]
+            return {'data': {'emails': emails[int(q['offset']):][:int(q['limit'])]}}
+        states = {'ok@a.com': [(202, {}), {'data': {'status': "valid"}}], 'slow@a.com': [(202, {})] * 2, 'odd@a.com': [(222, {})]}
+        with http_server({'GET /v2/domain-search': search, 'GET /v2/account': {'data': {'plan_name': "Free"}},
+                          'GET /v2/email-count': {'data': {'total': 2}}, 'GET /v2/email-finder': {'data': {'score': 9}},
+                          'GET /v2/email-verifier': lambda r: states[parse_qs(r['query'])['email'][0]].pop(0)}) as (url, reqs), \
+             in_tmp_dir():
+            bot = HunterBot("KEY", url=url, **FAST)
+            bot._poll = 0
+            with self.assertLogs(bot._logger, "WARNING"):
+                found = bot.emails_from_file(write("example.com\nexample.org"), limit=150)
+            self.assertEqual((list(found), len(found['example.com'])), (["example.com"], 120))
+            self.assertEqual(bot.errors, {'example.org': "bad domain (400)"})
+            self.assertEqual(found['example.com'][0], {'Email': "0@example.com", 'Type': "generic", 'Confidence': None,
+                                                       'Name': "A", 'Position': "", 'Sources': ["http://x"]})
+            self.assertEqual(reqs[0]['headers']['X-API-KEY'], "KEY")
+            self.assertEqual(len(bot.emails_from_list("example.com")['example.com']), 10)
+            self.assertEqual([bot.account(), bot.count("a.com"), bot.find("a.com", "A", "B")],
+                             [{'plan_name': "Free"}, {'total': 2}, {'score': 9}])
+            self.assertEqual(bot.verify("ok@a.com"), {'status': "valid"})
+            for args, error in [(("slow@a.com", 1), "in progress"), (("odd@a.com", ), "222")]:
+                with self.assertRaisesRegex(APIError, error):
+                    bot.verify(*args)
+            self.assertRaises(ValueError, bot.domain, "a.com", type="x")
+            self.assertRaises(ValueError, bot.domain, "a.com", limit=101)
+        self.assertRaises(APIError, HunterAPI)
+
+    def test_publicwww(self):
+        def search(r):
+            q = json.loads(r['body'])
+            if q['query'] == "free":
+                return 403, {'error': {'code': "plan_required", 'message': "No paid plan"}}
+            return {'total': 1, 'truncated': q['page'] == 2, 'index_complete': True, 'results': [{'domain': "a.com"}], 'sent': q}
+        with http_server({'POST /v1/search': search, 'GET /v1/account': {'plan': "free"}}) as (url, reqs):
+            api = PublicWWWAPI("KEY", url=url, **FAST)
+            self.assertEqual(api.search(['"x.js"', "site:be"], snippets=True)['sent'],
+                             {'query': ['"x.js"', "site:be"], 'page': 1, 'per_page': 100, 'snippets': True})
+            self.assertEqual(reqs[-1]['headers']['Authorization'], "Bearer KEY")
+            with self.assertLogs(api._logger, "WARNING"):
+                api.search("x", page=2)
+            with self.assertRaisesRegex(APIError, r"No paid plan \(403\)"):
+                api.search("free")
+            self.assertEqual(api.account(), {'plan': "free"})
+            self.assertRaises(ValueError, api.search, "")
+        self.assertRaises(APIError, PublicWWWAPI)
+
+    def test_securitytrails(self):
+        def history(r):
+            page = parse_qs(r['query'])['page'][0]
+            return {'pages': 2, 'records': [{'first_seen': "2017", 'last_seen': "201" + page, 'organizations': ["Org"],
+                                             'values': [{'ip': "1.0.0." + page}]}]}
+        d = "/v1/domain/example.com"
+        with http_server({'GET %s/subdomains' % d: {'subdomains': ["www", "api"], 'meta': {'limit_reached': True}},
+                          'GET ' + d: {'hostname': "example.com"}, 'GET %s/whois' % d: {'registrarName': "R"},
+                          'GET %s/associated' % d: {'records': []}, 'GET /v1/history/example.com/dns/a': history,
+                          'GET /v1/history/example.com/whois': {'result': {}},
+                          'GET /v1/account/usage': {'current_monthly_usage': 1},
+                          'POST /v1/domains/list': lambda r: {'sent': json.loads(r['body'])}}) as (url, reqs), in_tmp_dir():
+            bot = SecurityTrailsBot("KEY", url=url, **FAST)
+            with self.assertLogs(bot._logger, "WARNING"):
+                self.assertEqual(bot.names_from_file(write("example.com")), {'example.com': ["api.example.com", "www.example.com"]})
+            self.assertEqual(reqs[-1]['headers']['APIKEY'], "KEY")
+            self.assertEqual(bot.addresses_from_file(write("example.com")), {'example.com': [
+                {'IP': "1.0.0.%d" % i, 'First seen': "2017", 'Last seen': "201%d" % i, 'Organizations': ["Org"]} for i in [1, 2]]})
+            self.assertEqual([bot.domain("example.com"), bot.whois("example.com"), bot.associated("example.com"),
+                              bot.history.whois("example.com"), bot.usage(), bot.search(ns="ns.com")],
+                             [{'hostname': "example.com"}, {'registrarName': "R"}, {'records': []}, {'result': {}},
+                              {'current_monthly_usage': 1}, {'sent': {'filter': {'ns': "ns.com"}}}])
+            self.assertRaises(ValueError, bot.history.dns, "example.com", "cname")
+            self.assertRaises(ValueError, bot.search)
+        self.assertRaises(APIError, SecurityTrailsAPI)
+
 
 class TestThreatIntelligence(BaseTestCase):
+    def test_intelx(self):
+        pages, ended = {}, []
+        def start(r):
+            q = json.loads(r['body'])
+            pages[q['term']] = [{'status': 3}, {'status': 0, 'records': [{'systemid': "1", 'bucket': "pastes"}, {'systemid': "2"}],
+                                                'selectors': [{'selectorvalue': q.get('target')}]}, {'status': 1, 'records': []}]
+            if q['term'] == "lost.com":
+                pages[q['term']] = [{'status': 2}]
+            return {'id': q['term'], 'status': {'bad': 1, 'busy': 2}.get(q['term'], 0), 'softselectorwarning': q['term'] == "soft"}
+        def result(r):
+            p = pages[parse_qs(r['query'])['id'][0]]
+            return p.pop(0) if len(p) > 1 else p[0]
+        def end(r):
+            ended.append(parse_qs(r['query'])['id'][0])
+            return ""
+        with http_server({'POST /intelligent/search': start, 'POST /phonebook/search': start, 'GET /phonebook/search/result': result,
+                          'GET /intelligent/search/result': result, 'GET /intelligent/search/terminate': end}) as (url, reqs), \
+             in_tmp_dir():
+            bot = IntelXBot("KEY", url=url, **FAST)
+            bot._poll = 0
+            self.assertEqual(bot.documents_from_file(write("a.com")), {'a.com': [
+                {'Name': "", 'Date': "", 'Bucket': "pastes", 'Link': "https://intelx.io/?did=1"},
+                {'Name': "", 'Date': "", 'Bucket': "", 'Link': "https://intelx.io/?did=2"}]})
+            self.assertEqual((reqs[0]['headers']['x-key'], reqs[0]['headers']['User-Agent'][:7]), ("KEY", "pybots/"))
+            self.assertEqual(ended, [])  # the search was over
+            self.assertEqual(len(bot.search("b.com", limit=1)), 1)
+            self.assertEqual(bot.phonebook("c.com", "emails", limit=1), [{'selectorvalue': 2}])
+            self.assertEqual(ended, ["b.com", "c.com"])
+            for term, error in [("bad", "invalid term"), ("busy", "429"), ("soft", "unsupported"), ("lost.com", "not found")]:
+                with self.subTest(term), self.assertRaisesRegex(APIError, error):
+                    bot.search(term)
+            self.assertEqual(ended[2:], ["soft"])
+            bot._max_wait = -1
+            with self.assertLogs(bot._logger, "WARNING"):
+                self.assertEqual(bot.search("slow.com"), [])
+            self.assertEqual(ended[3:], ["slow.com"])
+            self.assertRaises(ValueError, bot.search, "a.com", date_from="2024-01-01 00:00:00")
+            self.assertRaises(ValueError, bot.search, "a.com", limit=0)
+            self.assertRaises(ValueError, bot.phonebook, "a.com", "x")
+        self.assertRaises(APIError, IntelXAPI)
+
+    def test_pulsedive(self):
+        risks = {'1.0.0.1': "high", '1.0.0.2': "none", '1.0.0.3': "retired"}
+        def indicator(r):
+            i = parse_qs(r['query'])['indicator'][0]
+            return {'risk': risks[i], 'riskfactors': [{'description': "found in threat feeds"}], 'threats': [{'name': "Zeus"}],
+                    'feeds': [{'name': "F"}], 'stamp_seen': None} if i in risks else (404, {'error': "Indicator not found."})
+        with http_server({'GET /api/indicator.php': indicator, 'GET /api/threat.php': {'threat': "Zeus"},
+                          'GET /api/explore.php': {'results': [{'indicator': "a.com"}]}}) as (url, reqs), in_tmp_dir():
+            bot = PulsediveBot("KEY", url=url, **FAST)
+            path = write("1.0.0.1\n1.0.0.2\n1.0.0.3\nnone.com")
+            self.assertEqual(bot.risks_from_file(path), {'1.0.0.1': {'Risk': "high", 'Factors': ["found in threat feeds"],
+                                                                     'Threats': ["Zeus"], 'Feeds': ["F"], 'Seen': ""}})
+            self.assertEqual(list(bot.risks_from_file(path, minimum="none")), ["1.0.0.1", "1.0.0.2"])
+            self.assertIn("key=KEY", reqs[-1]['query'])
+            api = PulsediveAPI(url=url, **FAST)
+            self.assertEqual((api.threat("Zeus"), api.search("risk=high", limit=5)), ({'threat': "Zeus"}, [{'indicator': "a.com"}]))
+            self.assertEqual(parse_qs(reqs[-1]['query']), {'q': ["risk=high"], 'type': ["indicators"], 'limit': ["5"]})
+            self.assertRaises(ValueError, api.search, "x", type="feeds")
+
     def test_abusech(self):
         def threatfox(r):
             q = json.loads(r['body'])

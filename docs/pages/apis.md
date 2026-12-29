@@ -80,6 +80,23 @@ with PwnedPasswordsAPI() as api:
 
 This class is disabled, as *Have I Been Sold?* has been discontinued. Its domain now belongs to a third party, to which email addresses must not be sent.
 
+### `IntelXAPI`
+
+This class implements the search of [Intelligence X](https://github.com/IntelligenceX/SDK), which archives leaks, pastes and the darknet. It requires an API key, found on the [developer page](https://intelx.io/account?tab=developer) of the account. If this page shows another API URL than `https://2.intelx.io`, give it with `url=...`.
+
+**Call** | **Description**
+--- | ---
+`search(term, limit=100, buckets=None, date_from=None, date_to=None)` | Search for the documents mentioning an email address, a domain, a URL, an IP address, ... (generic terms are not supported)
+`phonebook(term, target="all", limit=100)` | List the `emails`, `domains` or `urls` related to a domain
+
+```python
+from pybots import IntelXAPI
+
+with IntelXAPI("my-api-key") as api:
+    for selector in api.phonebook("example.com", target="emails"):
+        print(selector['selectorvalue'])
+```
+
 ### `NuclearLeaksAPI`
 
 This class parses the list of breaches of *Nuclear Leaks* and allows to perform a search on the results. The domain name of the website does not resolve anymore.
@@ -200,6 +217,74 @@ with ShodanStreamAPI("my-api-key") as api:
 
 The autonomous systems can be given with or without their prefix, e.g. `api.asn("AS3303", 32475)`.
 
+### `WiGLEAPI`
+
+This class implements the search of Wi-Fi networks of [WiGLE](https://api.wigle.net/swagger). It requires the API name and token of the [account](https://wigle.net/account).
+
+**Call** | **Description**
+--- | ---
+`network(bssid)` | Get a network from the MAC address of its access point, with the places where it was observed
+`search(search_after=None, **filters)` | Search by `ssid`, `ssidlike`, `netid`, `country`, `city`, ... The next page is obtained with the `searchAfter` value of the results
+
+```python
+from pybots import WiGLEAPI
+
+with WiGLEAPI("my-api-name", "my-api-token") as api:
+    for network in api.search(ssid="MyCompany")['results']:
+        print(network['netid'], network['encryption'], network['trilat'], network['trilong'])
+```
+
+### `ZoomEyeAPI`
+
+This class implements the API v2 of [ZoomEye](https://www.zoomeye.ai/doc). It requires an API key and the results consume points.
+
+**Call** | **Description**
+--- | ---
+`account()` | Get information about the account, including the remaining points
+`search(query, page=1, page_size=10, fields=None, sub_type="all", facets=None)` | Search for hosts and websites
+`vulnerability(id)` | Get a vulnerability, including the query for searching for the related products (`dork`)
+
+```python
+from pybots import ZoomEyeAPI
+
+with ZoomEyeAPI("my-api-key") as api:
+    results = api.search('title="cisco vpn"', fields=["ip", "port", "country.name"])
+    print(results['total'], "results")
+    for r in results['data']:
+        print(r['ip'], r['port'], r['country.name'])
+```
+
+## Reconnaissance
+
+All these classes require an API key.
+
+**Class** | **Service** | **Calls**
+--- | --- | ---
+`DNSDBAPI` | [DNSDB](https://docs.domaintools.com/api/dnsdb/): current and past DNS records | `rrset(name, rrtype="ANY", limit=1000, days=None)`, `rdata.ip(ip, ...)`, `rdata.name(name, ...)`, `quota()`
+`HunterAPI` | [Hunter](https://hunter.io/api-documentation/v2): public professional email addresses | `domain(domain, type=None, limit=10, offset=0)`, `count(domain)`, `find(domain, first_name, last_name)`, `verify(email)`, `account()`
+`PublicWWWAPI` | [PublicWWW](https://publicwww.com/docs/api/): source code of websites (paid plans only) | `search(query, page=1, per_page=100, snippets=False)`, `account()`
+`SecurityTrailsAPI` | [SecurityTrails](https://docs.securitytrails.com/reference): DNS and WHOIS data, with their history | `domain(name)`, `subdomains(domain)`, `associated(domain)`, `whois(domain)`, `history.dns(name, rrtype="a", page=1)`, `history.whois(domain, page=1)`, `search(page=1, **filters)`, `usage()`
+
+For instance, this lists the domains that used a name server during the last month:
+
+```python
+from pybots import DNSDBAPI
+
+with DNSDBAPI("my-api-key") as api:
+    for record in api.rdata.name("ns1.example.com", "NS", days=30):
+        print(record['rrname'])
+```
+
+And this lists the websites that load a given script:
+
+```python
+from pybots import PublicWWWAPI
+
+with PublicWWWAPI("my-token") as api:
+    for site in api.search(['"angular.min.js"', "site:be"])['results']:
+        print(site['rank'], site['url'])
+```
+
 ## Malware
 
 ### `VirusTotalAPI`
@@ -237,6 +322,7 @@ with VirusTotalAPI("my-api-key") as api:
 --- | --- | ---
 `CertSpotterAPI` | `issuances(domain, after=None, subdomains=True, max_pages=10)` | Optional API key
 `GreyNoiseAPI` | `community(ip)` | Optional API key
+`PulsediveAPI` | `indicator(value)`, `threat(name)`, `search(query, type="indicators", limit=None)` | Optional API key
 `RansomwareLiveAPI` | `recent()`, `search(keyword)`, `country(code)`, `groups()` | None (personal use only)
 `ThreatFoxAPI` | `iocs(days=3)`, `search(term, exact=False)`, `hash(value)` | Free Auth-Key
 `URLhausAPI` | `lookup.host(host)`, `lookup.url(url)`, `lookup.payload(hash)`, `recent(limit=100)` | Free Auth-Key

@@ -6,12 +6,13 @@ These bots add bulk operations to the related [API classes](apis.md).
 
 **Question** | **Bots** | **Credentials**
 --- | --- | ---
-Which ports are open on my hosts? | [`InternetDBBot`](#internetdbbot), [`NetlasBot`](#netlasbot), [`ShodanBot`](#shodanbot), [`CensysBot`](#censysbot), [`LeakIXBot`](#leakixbot) | None for the first two
+Which ports are open on my hosts? | [`InternetDBBot`](#internetdbbot), [`NetlasBot`](#netlasbot), [`ShodanBot`](#shodanbot), [`CensysBot`](#censysbot), [`LeakIXBot`](#leakixbot), [`ZoomEyeBot`](#zoomeyebot) | None for the first two
 Which vulnerabilities do I have to fix first? | [`VulnBot`](#vulnbot) | None
-Which certificates and subdomains exist for my domains? | [`CertSpotterBot`](#certspotterbot) | None
+Which certificates and subdomains exist for my domains? | [`CertSpotterBot`](#certspotterbot), [`DNSDBBot`](#dnsdbbot), [`SecurityTrailsBot`](#securitytrailsbot) | None for the first one
 Which domains imitate mine? | [`LookalikeBot`](#lookalikebot) | None
-Were my accounts or passwords leaked? | [`HaveIBeenPwnedBot`](#haveibeenpwnedbot), [`PwnedPasswordsBot`](#pwnedpasswordsbot) | None, except for searching by account
-Are my hosts compromised? | [`AbuseCHBot`](#abusechbot), [`GreyNoiseBot`](#greynoisebot) | Free key for the first one
+Were my accounts or passwords leaked? | [`HaveIBeenPwnedBot`](#haveibeenpwnedbot), [`PwnedPasswordsBot`](#pwnedpasswordsbot), [`IntelXBot`](#intelxbot) | None, except for searching by account and for the last one
+Are my hosts compromised? | [`AbuseCHBot`](#abusechbot), [`GreyNoiseBot`](#greynoisebot), [`PulsediveBot`](#pulsedivebot) | Free key for the first one
+Which email addresses of my domains are public? | [`HunterBot`](#hunterbot) | API key
 Are my suppliers victims of ransomware? | [`RansomwareLiveBot`](#ransomwarelivebot) | None
 
 The files hold one item per line ; the bots added since version 2.3.0 ignore the lines starting with `#`. When some items of a list cannot be checked, these bots still return the other ones: see the log messages and the `errors` attribute.
@@ -77,6 +78,25 @@ with CertSpotterBot() as bot:
     # subdomains
     print(bot.names_from_list("example.com"))
 ```
+
+### `DNSDBBot`
+
+This bot lists the current and past host names of domains and addresses from [DNSDB](https://docs.domaintools.com/api/dnsdb/), a database of observed DNS records. It requires an API key.
+
+**Method** | **Description**
+--- | ---
+`names_from_list(*domains, days=None, limit=1000)`, `names_from_file(path)` | List the host names of domains
+`names_from_ips(*ips, days=None, limit=1000)`, `names_from_ips_file(path)` | List the host names that point, or have pointed, to IP addresses or networks
+
+```python
+from pybots import DNSDBBot
+
+with DNSDBBot("my-api-key") as bot:
+    for ip, names in bot.names_from_ips("192.0.2.0/24", days=90).items():
+        print(ip, names)
+```
+
+Each domain, address or network consumes one request of the quota.
 
 ### `GreyNoiseBot`
 
@@ -148,6 +168,36 @@ with PwnedPasswordsBot() as bot:
         print(password, count)
 ```
 
+### `HunterBot`
+
+This bot lists the email addresses of domains that are public according to [Hunter](https://hunter.io), with the pages where these were found. It requires an API key ; the free accounts are limited to 10 addresses per domain.
+
+```python
+from pybots import HunterBot
+
+with HunterBot("my-api-key") as bot:
+    for domain, emails in bot.emails_from_list("example.com", limit=10).items():
+        for e in emails:
+            print(e['Email'], e['Name'], e['Position'], e['Sources'])
+```
+
+`emails_from_file(path)` does the same from a file.
+
+### `IntelXBot`
+
+This bot searches for the leaks, the pastes and the pages of the darknet that mention your domains, email or IP addresses, using [Intelligence X](https://intelx.io). It requires an API key (see [`IntelXAPI`](apis.md#intelxapi) for the API URL).
+
+```python
+from pybots import IntelXBot
+
+with IntelXBot("my-api-key") as bot:
+    for term, documents in bot.documents_from_list("example.com", "user@example.com", limit=20).items():
+        for d in documents:
+            print(term, d['Date'], d['Bucket'], d['Name'], d['Link'])
+```
+
+`documents_from_file(path)` does the same from a file. `buckets=["pastes", "leaks"]` restricts the search to some categories.
+
 ### `InternetDBBot`
 
 This bot gets the open ports and the known vulnerabilities of hosts from [InternetDB](https://internetdb.shodan.io), the free database of Shodan. It requires no API key and is free for non-commercial use. The data is updated weekly.
@@ -208,6 +258,20 @@ with NetlasBot("my-api-key") as bot:
 
 `hosts_from_file(path)` does the same from a file.
 
+### `PulsediveBot`
+
+This bot gets the risk of IP addresses, domains and URL's according to [Pulsedive](https://pulsedive.com), with the related threats and feeds. The API key is optional, but the anonymous requests are more limited.
+
+```python
+from pybots import PulsediveBot
+
+with PulsediveBot() as bot:
+    for indicator, info in bot.risks_from_list("192.0.2.1", "example.com", minimum="medium").items():
+        print(indicator, info['Risk'], info['Factors'], info['Threats'])
+```
+
+`risks_from_file(path)` does the same from a file. Only the indicators whose risk is at least `minimum` (`low` by default) are returned.
+
 ### `RansomwareLiveBot`
 
 This bot checks whether organizations, such as yours or your suppliers, are listed as victims by the ransomware groups, according to [Ransomware.live](https://www.ransomware.live). It requires no API key.
@@ -229,6 +293,24 @@ with RansomwareLiveBot() as bot:
 !!! warning "Personal use only"
 
     The API used by this bot is not intended for corporate or business use.
+
+### `SecurityTrailsBot`
+
+This bot lists the host names of domains and the past addresses of hosts from [SecurityTrails](https://securitytrails.com). It requires an API key.
+
+**Method** | **Description**
+--- | ---
+`names_from_list(*domains)`, `names_from_file(path)` | List the host names of domains
+`addresses_from_list(*hosts)`, `addresses_from_file(path)` | List the current and past IPv4 addresses of hosts
+
+```python
+from pybots import SecurityTrailsBot
+
+with SecurityTrailsBot("my-api-key") as bot:
+    for host, addresses in bot.addresses_from_list("www.example.com").items():
+        for a in addresses:
+            print(host, a['IP'], a['First seen'], a['Last seen'], a['Organizations'])
+```
 
 ### `ShodanBot`
 
@@ -306,6 +388,20 @@ Each vulnerability is a dictionary with `id`, `cve`, `exploited`, `ransomware`, 
     `details` gets the CVSS scores from the NVD, one request per vulnerability, limited to 5 per 30 seconds. With a free [API key](https://nvd.nist.gov/developers/request-an-api-key), `VulnBot("my-api-key")` is ten times faster. `details=False` skips this step.
 
     When a service does not respond, the other ones are still used and `bot.errors` tells what is missing.
+
+### `ZoomEyeBot`
+
+This bot gets the open ports, software, host names and country of hosts from [ZoomEye](https://www.zoomeye.ai). It requires an API key and the results consume points.
+
+```python
+from pybots import ZoomEyeBot
+
+with ZoomEyeBot("my-api-key") as bot:
+    for ip, host in bot.hosts_from_list("192.0.2.0/28").items():
+        print(ip, host['Country'], host['Ports'], host['Software'])
+```
+
+`hosts_from_file(path)` does the same from a file.
 
 ### Unavailable services
 
